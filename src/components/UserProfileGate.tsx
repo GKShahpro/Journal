@@ -398,7 +398,15 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   };
 
   const triggerGoogleSignIn = () => {
-    const googleClientId = localStorage.getItem("phd_google_client_id") || "";
+    let googleClientId = localStorage.getItem("phd_google_client_id") || "";
+    
+    // Check if the stored client ID is invalid
+    if (googleClientId && !googleClientId.trim().endsWith(".apps.googleusercontent.com")) {
+      localStorage.removeItem("phd_google_client_id");
+      googleClientId = "";
+      setError("The stored Google Client ID was invalid and has been reset. Please enter a valid one.");
+    }
+
     if (!googleClientId) {
       setPromptKeyType("google");
       setKeyValueInput("");
@@ -1447,7 +1455,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
 
         {/* Secondary Account Switcher Links */}
         {activeTab !== "activation" && (
-          <div className="text-center pt-2 border-t border-[#D1CEC7]/30 text-xs">
+          <div className="text-center pt-2 border-t border-[#D1CEC7]/30 text-xs space-y-2">
             {activeTab === "login" ? (
               <p className="text-[#6B665E]">
                 Need a new workspace?{" "}
@@ -1477,6 +1485,25 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                 </button>
               </p>
             )}
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm("Are you sure you want to clear all configured API credentials (Google Client ID, Facebook App ID, and Twilio keys)?")) {
+                    localStorage.removeItem("phd_google_client_id");
+                    localStorage.removeItem("phd_facebook_app_id");
+                    localStorage.removeItem("phd_twilio_sid");
+                    localStorage.removeItem("phd_twilio_token");
+                    localStorage.removeItem("phd_twilio_from");
+                    setError("All configured credentials have been reset successfully.");
+                  }
+                }}
+                className="text-[10px] font-mono text-gray-400 hover:text-[#1A365D] underline cursor-pointer"
+              >
+                Clear Saved API Keys
+              </button>
+            </div>
           </div>
         )}
       </div>

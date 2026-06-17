@@ -754,7 +754,11 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
             </label>
             <input
               type="text"
-              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
+                googleId && !googleId.trim().endsWith(".apps.googleusercontent.com")
+                  ? "border-red-400 focus:border-red-500"
+                  : "border-[#E5E7EB] focus:border-[#C08A3E]"
+              }`}
               placeholder="e.g. xxxxxxx.apps.googleusercontent.com"
               value={googleId}
               onChange={(e) => {
@@ -762,6 +766,11 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
                 saveKey("phd_google_client_id", e.target.value);
               }}
             />
+            {googleId && !googleId.trim().endsWith(".apps.googleusercontent.com") && (
+              <p className="text-[9px] text-red-500 mt-1 font-sans">
+                Warning: Google Client ID must end with `.apps.googleusercontent.com`
+              </p>
+            )}
           </div>
 
           {/* Facebook App ID */}
@@ -771,7 +780,11 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
             </label>
             <input
               type="text"
-              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
+                facebookId && !/^\d+$/.test(facebookId.trim())
+                  ? "border-red-400 focus:border-red-500"
+                  : "border-[#E5E7EB] focus:border-[#C08A3E]"
+              }`}
               placeholder="e.g. 1592XXXXXXXXXX"
               value={facebookId}
               onChange={(e) => {
@@ -779,6 +792,11 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
                 saveKey("phd_facebook_app_id", e.target.value);
               }}
             />
+            {facebookId && !/^\d+$/.test(facebookId.trim()) && (
+              <p className="text-[9px] text-red-500 mt-1 font-sans">
+                Warning: Facebook App ID must be numeric.
+              </p>
+            )}
           </div>
 
           {/* Twilio SID */}
