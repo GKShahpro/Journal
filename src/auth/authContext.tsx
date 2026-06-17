@@ -6,6 +6,7 @@ interface AuthContextProps {
   project: PaperProject | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
+  loginDirectly: (username: string, project: PaperProject) => void;
   logout: () => void;
   signup: (partial: Partial<UserProfile>) => Promise<void>;
   activate: (activationKey: string) => Promise<void>;
@@ -130,6 +131,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     localStorage.setItem('phd_active_session_username', username);
   };
 
+  const loginDirectly = (username: string, projectState: PaperProject) => {
+    setUser(username);
+    setProject(projectState);
+    localStorage.setItem('phd_active_session_username', username);
+  };
+
   const sendOtp = async (phone: string) => { console.log('Sending OTP to', phone); };
   const verifyOtp = async (code: string) => { console.log('Verifying OTP code', code); };
 
@@ -139,6 +146,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       project,
       loading,
       login,
+      loginDirectly,
       logout,
       signup,
       activate,

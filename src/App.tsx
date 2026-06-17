@@ -10,10 +10,9 @@ import QualityControlSuite from "./components/QualityControlSuite";
 import SubmissionPackagingSuite from "./components/SubmissionPackagingSuite";
 import ManuscriptPDFViewer from "./components/ManuscriptPDFViewer";
 import { AuthProvider, useAuth } from "./auth/authContext";
-import LoginScreen from "./auth/LoginScreen";
+import UserProfileGate from "./components/UserProfileGate";
 
 // New components
-// import UserProfileGate removed; login handled by LoginScreen
 import ThesisReader from "./components/ThesisReader";
 import VedicDatabase from "./components/VedicDatabase";
 
@@ -49,7 +48,7 @@ export default function AppWrapper() {
 }
 
 function App() {
-  const { user, logout, project, setProject } = useAuth();
+  const { user, logout, project, setProject, loginDirectly } = useAuth();
   const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">("workspace");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
 
@@ -125,9 +124,9 @@ function App() {
     }
   };
 
-  // If no user is logged in, show the login screen
+  // If no user is logged in, show the premium login gate
   if (!user) {
-    return <LoginScreen />;
+    return <UserProfileGate onProfileActive={loginDirectly} />;
   }
 
   // Calculate Intake Progress
