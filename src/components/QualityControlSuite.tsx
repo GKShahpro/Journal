@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PaperProject, QCReport } from "../types";
 import { ShieldCheck, Sparkles, RefreshCcw, CheckSquare, AlertTriangle, Play, HelpCircle, ArrowRight } from "lucide-react";
+import { runQualityControl } from "../services/aiService";
 
 interface QualityControlSuiteProps {
   project: PaperProject;
@@ -65,24 +66,14 @@ export default function QualityControlSuite({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/quality-control", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectState: project,
-          currentDraft: draftText,
-        }),
+      const report = await runQualityControl({
+        projectState: project,
+        currentDraft: draftText,
       });
-
-      if (!response.ok) {
-        throw new Error("Quality audit failed due to API load limits. Please use the offline editorial audit.");
-      }
-
-      const report = (await response.json()) as QCReport;
       updateProject({ qcReport: report });
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "An error occurred while compiling compliance audits.");
+      setError(err.message || "An error occurred while compiling compliance audits. Check your API settings.");
     } finally {
       setLoading(false);
     }

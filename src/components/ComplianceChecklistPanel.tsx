@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { PaperProject, ComplianceRules } from "../types";
 import { FileSearch, Sparkles, ClipboardCheck, Edit3, CheckSquare, ListPlus } from "lucide-react";
+import { extractRequirements } from "../services/aiService";
 
 interface ComplianceChecklistPanelProps {
   project: PaperProject;
@@ -64,28 +65,17 @@ export default function ComplianceChecklistPanel({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/extract-requirements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          journalName: project.targetJournal.name,
-          guidelinesText: guidelineInput,
-          aiSettings: project.aiSettings,
-        }),
-      });
-
-      if (!response.ok) {
-        const errJson = await response.json().catch(() => ({}));
-        throw new Error(errJson.error || "Failed to parse guidelines due to system load. Please try again or use standard template.");
-      }
-
-      const rules = (await response.json()) as ComplianceRules;
+      const rules = await extractRequirements(
+        project.targetJournal.name,
+        guidelineInput,
+        project.aiSettings
+      );
       updateProject({ complianceRules: rules });
       setLclWordGoal(rules.wordCountGoal);
       setLclCitations(rules.citationStyle);
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "An error occurred while compiling Author guidelines.");
+      setError(err.message || "An error occurred while compiling Author guidelines. Check your API settings.");
     } finally {
       setLoading(false);
     }

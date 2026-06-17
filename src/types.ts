@@ -61,11 +61,27 @@ export interface SubmissionPack {
 }
 
 export interface AISettings {
-  provider: "gemini" | "ollama" | "custom";
-  ollamaModel: string;
-  ollamaEndpoint: string;
-  customModel: string;
-  customEndpoint: string;
+  provider: "gemini" | "openai" | "ollama" | "custom";
+  ollamaModel?: string;
+  ollamaEndpoint?: string;
+  customModel?: string;
+  customEndpoint?: string;
+  geminiApiKey?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+}
+
+export interface UserProfile {
+  username: string;
+  passcodeHash?: string;
+  projectState: PaperProject;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  affiliation?: string;
+  authenticId?: string;
+  status?: "pending" | "approved";
+  activationKeyHash?: string;
 }
 
 export interface PaperProject {

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PaperProject, DiscoveredDataSource } from "../types";
 import { Database, Sparkles, Check, X, AlertOctagon, HelpCircle, ArrowRight } from "lucide-react";
+import { discoverDataSources } from "../services/aiService";
 
 interface DataDiscoveryPanelProps {
   project: PaperProject;
@@ -56,17 +57,7 @@ export default function DataDiscoveryPanel({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/data-discovery", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(project),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to discover directories due to system rate limits. Please use the offline recommendations list.");
-      }
-
-      const data = await response.json();
+      const data = await discoverDataSources(project);
       const sources: DiscoveredDataSource[] = (data.sources || []).map((s: any) => ({
         ...s,
         approved: false, // Must be approved explicitly by research lead
@@ -75,7 +66,7 @@ export default function DataDiscoveryPanel({
       updateProject({ dataSources: sources });
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "Failed to discover empirical/textual datasets.");
+      setError(err.message || "Failed to discover empirical/textual datasets. Check your API settings.");
     } finally {
       setLoading(false);
     }

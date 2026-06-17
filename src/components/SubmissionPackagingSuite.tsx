@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PaperProject, SubmissionPack } from "../types";
 import { FileText, Sparkles, Send, Copy, Clipboard, CheckCircle2, RefreshCcw, Landmark, Clock, ExternalLink } from "lucide-react";
+import { generateSubmissionPack } from "../services/aiService";
 
 interface SubmissionPackagingSuiteProps {
   project: PaperProject;
@@ -45,25 +46,15 @@ export default function SubmissionPackagingSuite({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/submission-pack", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectState: project,
-          authorDetails: project.authorDetails || "Doctoral Scholar",
-          revisionsStatus: "Initial Exclusive Submission",
-        }),
+      const pack = await generateSubmissionPack({
+        projectState: project,
+        authorDetails: project.authorDetails || "Doctoral Scholar",
+        revisionsStatus: "Initial Exclusive Submission",
       });
-
-      if (!response.ok) {
-        throw new Error("Failed to compile formal submission package due to API load limits. Please use the offline recommendations packet.");
-      }
-
-      const pack = (await response.json()) as SubmissionPack;
       updateProject({ submissionPack: pack });
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "Failed to make submission packet.");
+      setError(err.message || "Failed to make submission packet. Check your API settings.");
     } finally {
       setLoading(false);
     }

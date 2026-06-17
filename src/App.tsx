@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { PaperProject, WORKFLOW_PHASES } from "./types";
 import ResearchIntakeWizard from "./components/ResearchIntakeWizard";
 import GroundingMapDisplay from "./components/GroundingMapDisplay";
@@ -10,60 +10,107 @@ import QualityControlSuite from "./components/QualityControlSuite";
 import SubmissionPackagingSuite from "./components/SubmissionPackagingSuite";
 import ManuscriptPDFViewer from "./components/ManuscriptPDFViewer";
 
-import { Sparkles, GraduationCap, ChevronRight, BookOpen, Clock, HardDrive, Trash2, FileText, Settings } from "lucide-react";
+// New components
+import UserProfileGate from "./components/UserProfileGate";
+import ThesisReader from "./components/ThesisReader";
+import VedicDatabase from "./components/VedicDatabase";
 
-const LOCAL_STORAGE_KEY = "phd_publication_project";
+// Services
+import { draftSection } from "./services/aiService";
 
-const DEFAULT_PROJECTS: PaperProject = {
-  id: "proj_1",
-  title: "",
-  objectives: "",
-  researchQuestions: "",
-  researchGap: "",
-  methodology: "",
-  field: "",
-  keywords: "",
-  preferredJournalScope: "",
-  articleType: "Theoretical/Conceptual",
-  dissertationMaterials: "",
-  styleAspiration: "",
-  authorDetails: "Dr. Govinda Kumar Shah, PhD in International Relations and Diplomacy (Tribhuvan University, Nepal) - Independent Scholar",
-  currentPhase: "A",
-  sections: {},
-  aiSettings: {
-    provider: "gemini",
-    ollamaModel: "llama3",
-    ollamaEndpoint: "http://localhost:11434",
-    customModel: "llama3",
-    customEndpoint: "http://localhost:1234/v1"
-  }
-};
-
+// Icons
+import { 
+  Sparkles, 
+  GraduationCap, 
+  ChevronRight, 
+  BookOpen, 
+  Clock, 
+  Trash2, 
+  FileText, 
+  Settings, 
+  LogOut, 
+  User, 
+  Send, 
+  Loader2, 
+  FileSpreadsheet, 
+  Award,
+  BookOpenCheck
+} from "lucide-react";
 export default function App() {
-  const [project, setProject] = useState<PaperProject>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (!parsed.aiSettings) {
-          parsed.aiSettings = DEFAULT_PROJECTS.aiSettings;
+  const [activeProfile, setActiveProfile] = useState<string | null>(() => {
+    return localStorage.getItem("phd_active_session_username");
+  });
+
+  const [project, setProject] = useState<PaperProject | null>(() => {
+    const sessionUser = localStorage.getItem("phd_active_session_username");
+    if (sessionUser) {
+      const savedStateStr = localStorage.getItem(`phd_profile_state_${sessionUser}`);
+      if (savedStateStr) {
+        try {
+          const parsed = JSON.parse(savedStateStr);
+          return parsed.projectState || null;
+        } catch (e) {
+          console.error("Failed to parse initial session project state:", e);
         }
-        return parsed;
-      } catch (e) { console.error(e); }
+      }
     }
-    return DEFAULT_PROJECTS;
+    return null;
+  });
+
+  const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">(() => {
+    const sessionUser = localStorage.getItem("phd_active_session_username");
+    if (sessionUser) {
+      const savedTab = localStorage.getItem(`phd_active_tab_${sessionUser}`);
+      if (savedTab) {
+        return savedTab as any;
+      }
+    }
+    return "workspace";
   });
 
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Sync to localStorage
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(project));
-  }, [project]);
+  const onProfileActive = (username: string, projectState: PaperProject) => {
+    setActiveProfile(username);
+    setProject(projectState);
+    localStorage.setItem("phd_active_session_username", username);
+    
+    // Restore tab for this profile if exists
+    const savedTab = localStorage.getItem(`phd_active_tab_${username}`);
+    if (savedTab) {
+      setActiveTab(savedTab as any);
+    }
+  };
+
+  const handleTabChange = (tabId: "workspace" | "vault" | "agents" | "publishing" | "citation" | "settings") => {
+    setActiveTab(tabId);
+    if (activeProfile) {
+      localStorage.setItem(`phd_active_tab_${activeProfile}`, tabId);
+    }
+  };
 
   const updateProject = (newFields: Partial<PaperProject>) => {
-    setProject((prev) => ({ ...prev, ...newFields }));
+    if (!activeProfile || !project) return;
+    const updated = { ...project, ...newFields };
+    setProject(updated);
+    
+    // Retrieve the existing profile from local storage to preserve metadata like passcodeHash
+    const savedStateStr = localStorage.getItem(`phd_profile_state_${activeProfile}`);
+    let existingProfile = {};
+    if (savedStateStr) {
+      try {
+        existingProfile = JSON.parse(savedStateStr);
+      } catch (e) {
+        console.error("Failed to parse existing profile for update:", e);
+      }
+    }
+    
+    const profileData = {
+      ...existingProfile,
+      username: activeProfile,
+      projectState: updated
+    };
+    localStorage.setItem(`phd_profile_state_${activeProfile}`, JSON.stringify(profileData));
   };
 
   const handlePhaseChange = (phase: typeof WORKFLOW_PHASES[number]["id"]) => {
@@ -71,6 +118,7 @@ export default function App() {
   };
 
   const navigateNext = () => {
+    if (!project) return;
     const currentIndex = WORKFLOW_PHASES.findIndex((p) => p.id === project.currentPhase);
     if (currentIndex !== -1 && currentIndex < WORKFLOW_PHASES.length - 1) {
       handlePhaseChange(WORKFLOW_PHASES[currentIndex + 1].id);
@@ -78,6 +126,7 @@ export default function App() {
   };
 
   const navigateBack = () => {
+    if (!project) return;
     const currentIndex = WORKFLOW_PHASES.findIndex((p) => p.id === project.currentPhase);
     if (currentIndex > 0) {
       handlePhaseChange(WORKFLOW_PHASES[currentIndex - 1].id);
@@ -85,210 +134,395 @@ export default function App() {
   };
 
   const resetAllProgress = () => {
-    if (window.confirm("Are you sure you want to reset all current pub metadata and compilation progress?")) {
-      setProject(DEFAULT_PROJECTS);
-      localStorage.removeItem(LOCAL_STORAGE_KEY);
+    if (!project) return;
+    if (window.confirm("Are you sure you want to reset all current publication metadata and compilation progress?")) {
+      const resetProject = {
+        ...project,
+        title: "",
+        objectives: "",
+        researchQuestions: "",
+        researchGap: "",
+        methodology: "",
+        field: "",
+        keywords: "",
+        preferredJournalScope: "",
+        articleType: "Theoretical/Conceptual",
+        dissertationMaterials: "",
+        styleAspiration: "",
+        currentPhase: "A" as const,
+        sections: {},
+        groundingMap: undefined,
+        dataSources: undefined,
+        targetJournal: undefined,
+        complianceRules: undefined,
+        qcReport: undefined,
+        submissionPack: undefined
+      };
+      updateProject(resetProject);
     }
   };
 
-  const activePhase = WORKFLOW_PHASES.find((p) => p.id === project.currentPhase) || WORKFLOW_PHASES[0];
+  const handleLogout = () => {
+    setActiveProfile(null);
+    setProject(null);
+    localStorage.removeItem("phd_active_session_username");
+  };
+
+  // If no active profile, show login screen
+  if (!activeProfile || !project) {
+    return <UserProfileGate onProfileActive={onProfileActive} />;
+  }
+
+  // Calculate Intake Progress
+  const getIntakeProgress = () => {
+    let score = 0;
+    if (project.title) score += 12;
+    if (project.objectives) score += 12;
+    if (project.researchQuestions) score += 12;
+    if (project.researchGap) score += 12;
+    if (project.methodology) score += 12;
+    if (project.field) score += 12;
+    if (project.targetJournal) score += 14;
+    if (project.dataSources && project.dataSources.length > 0) score += 14;
+    return score;
+  };
+
+  const intakeProgress = getIntakeProgress();
 
   return (
-    <div className="min-h-screen bg-[#F9F7F2] text-[#1A1A1A] flex flex-col font-sans selection:bg-[#1A1A1A] selection:text-white">
+    <div className="min-h-screen blueprint-canvas text-[#1A365D] flex flex-col font-sans selection:bg-[#1A365D] selection:text-white">
       
-      {/* Premium Scholarly Header bar */}
-      <header className="border-b border-[#D1CEC7] bg-[#F9F7F2] px-6 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#FAF9F6] border border-[#D1CEC7] flex items-center justify-center shrink-0">
-            <GraduationCap className="w-6 h-6 text-[#1A1A1A]" />
+      {/* Premium OS Header bar */}
+      <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm shrink-0">
+        
+        {/* Row 1: Brand & Exit */}
+        <div className="px-6 py-4 flex items-center justify-between border-b border-[#E5E7EB]/50">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] flex items-center justify-center shrink-0 shadow-sm">
+              <GraduationCap className="w-6 h-6 text-[#1A365D]" />
+            </div>
+            <div>
+              <h1 className="text-xl font-serif font-bold text-[#1A365D] tracking-tight leading-tight">
+                🎓 Scholar Agentic OS
+              </h1>
+              <p className="text-[10px] uppercase tracking-[0.15em] font-bold text-[#C08A3E] font-sans">
+                AI Research Operating System
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg sm:text-2xl font-serif italic text-[#1A1A1A] tracking-tight leading-tight">
-              Scholar&thinsp;||&thinsp;Agentic
-            </h1>
-            <p className="text-[10px] uppercase tracking-[0.15em] font-bold text-[#8C887F]">
-              Doctoral Research and Journal Publication Assistant
-            </p>
+          
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsPdfModalOpen(true)}
+              className="px-3.5 py-1.5 bg-[#1A365D] text-white border border-[#1A365D] hover:bg-[#122847] rounded-lg text-xs font-mono tracking-wider flex items-center gap-1.5 cursor-pointer transition-all uppercase font-semibold shadow-sm"
+              title="View complete compiled manuscript"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Manuscript PDF</span>
+            </button>
+            <button
+              onClick={resetAllProgress}
+              className="p-2 border border-[#E5E7EB] hover:bg-neutral-50 rounded-lg text-gray-500 hover:text-red-600 transition-all shrink-0 cursor-pointer"
+              title="Reset Sandbox Workspace"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-3.5 py-1.5 border border-red-200 hover:border-red-300 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg transition-all duration-150 shrink-0 cursor-pointer flex items-center gap-1.5 text-xs font-mono font-bold uppercase shadow-sm"
+              title="Exit Scholar Workspace"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Exit Workspace</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-6">
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#D1CEC7] hover:bg-[#EFECE6] transition-all cursor-pointer text-left"
-            title="Configure AI Generation Engine"
-          >
-            <div className={`w-2 h-2 rounded-full ${project.aiSettings?.provider === 'gemini' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-600'}`}></div>
-            <span className="text-[10px] uppercase tracking-wider font-bold text-[#1A1A1A] flex items-center gap-1">
-              AI: {
-                project.aiSettings?.provider === "gemini" ? "Gemini 3.5" : 
-                project.aiSettings?.provider === "ollama" ? `Ollama (${project.aiSettings.ollamaModel})` : 
-                `Custom (${project.aiSettings.customModel})`
-              }
+        {/* Row 2: Navigation Toolbar */}
+        <div className="px-6 py-3 bg-[#FAF8F5] border-b border-[#E5E7EB]/50 flex items-center justify-start gap-3.5 overflow-x-auto scrollbar-none">
+          {[
+            { id: "workspace", name: "Workspace", icon: GraduationCap },
+            { id: "vault", name: "Knowledge Vault", icon: BookOpen },
+            { id: "agents", name: "Research Agents", icon: Sparkles },
+            { id: "publishing", name: "Publishing Hub", icon: Award },
+            { id: "citation", name: "Citation Center", icon: BookOpenCheck },
+            { id: "settings", name: "Settings", icon: Settings }
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => handleTabChange(tab.id as any)}
+                className={`px-4 py-2 text-xs font-mono font-semibold uppercase tracking-wider rounded-xl transition-all duration-200 cursor-pointer shrink-0 flex items-center gap-2 border ${
+                  isActive
+                    ? "bg-[#1A365D] text-white border-[#1A365D] shadow-md shadow-[#1A365D]/15"
+                    : "text-[#6B665E] bg-white/50 border-[#E2E8F0] hover:text-[#1A365D] hover:bg-white hover:border-[#C08A3E]/30"
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${isActive ? "text-[#C08A3E]" : "text-[#8C887F]"}`} />
+                <span>{tab.name}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Row 3: OS Status bar */}
+        <div className="px-6 py-2 bg-[#FFFFFF] flex flex-col sm:flex-row sm:items-center justify-between text-xs font-mono text-[#8C887F] gap-2">
+          <div className="flex items-center gap-4 flex-wrap">
+            <span className="flex items-center gap-1 text-[#1A365D]">
+              Active Model:
+              <select
+                value={project.aiSettings?.provider === "openai" ? (project.aiSettings?.openaiModel || "gpt-4o") : "gemini"}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  let updatedSettings = { ...project.aiSettings };
+                  if (val === "gemini") {
+                    updatedSettings.provider = "gemini";
+                  } else {
+                    updatedSettings.provider = "openai";
+                    updatedSettings.openaiModel = val;
+                  }
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                className="bg-transparent border-none text-[#C08A3E] font-bold focus:outline-none cursor-pointer pl-1 font-mono text-xs select-none"
+              >
+                <option value="gemini">Gemini 3.5</option>
+                <option value="gpt-4o">GPT-4o</option>
+                <option value="gpt-4o-mini">GPT-4o-Mini</option>
+                <option value="o1-mini">o1-Mini</option>
+              </select>
             </span>
-          </button>
-          <div className="h-8 w-[1px] bg-[#D1CEC7] hidden md:block"></div>
-          <div className="hidden md:flex flex-col items-end text-right">
-            <span className="text-[10px] uppercase tracking-wider font-semibold text-[#8C887F]">PRIMARY INTELLECTUAL OWNER:</span>
-            <span className="text-xs font-serif italic text-[#1A1A1A]">{project.authorDetails ? project.authorDetails.split(",")[0] : "Dr. Govinda Kumar Shah"}</span>
+            <div className="h-3 w-[1px] bg-[#E5E7EB]"></div>
+            <div className="flex items-center gap-1.5">
+              <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></div>
+              <span className="text-[10px] font-bold text-emerald-600">Auto-Fallback ON</span>
+            </div>
           </div>
-          
-          <button
-            onClick={() => setIsPdfModalOpen(true)}
-            className="px-4 py-2 bg-[#1A1A1A] text-[#FAF9F6] border border-[#1A1A1A] hover:bg-neutral-800 rounded-lg text-xs font-mono tracking-wider flex items-center gap-2 cursor-pointer transition-all uppercase font-semibold"
-            title="View complete manuscript in publication-ready format"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Manuscript PDF</span>
-          </button>
-
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="p-2 border border-[#D1CEC7] hover:bg-[#EFECE6] rounded-lg text-[#1A1A1A] hover:text-[#8C887F] transition-all duration-150 shrink-0 cursor-pointer"
-            title="Configure AI Settings"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={resetAllProgress}
-            className="p-2 border border-[#D1CEC7] hover:border-red-500/20 rounded-lg text-[#8C887F] hover:text-red-600 transition-all duration-150 shrink-0 cursor-pointer"
-            title="Reset sandbox"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <div>
+            Active Scholar: <span className="text-[#1A365D] font-bold">{activeProfile}</span>
+          </div>
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="grow max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6">
+      <main className="grow max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6 min-h-0">
         
-        {/* Step progress sidebar rail */}
-        <div className="glass-effect rounded-2xl border-white/5 p-4 overflow-x-auto shrink-0 scrollbar-none">
-          <div className="flex items-center justify-between lg:justify-around gap-4 min-w-[900px]">
-            {WORKFLOW_PHASES.map((ph, idx) => {
-              const isActive = project.currentPhase === ph.id;
-              const isPast = WORKFLOW_PHASES.findIndex((p) => p.id === project.currentPhase) > idx;
-              
-              return (
-                <button
-                  key={ph.id}
-                  onClick={() => handlePhaseChange(ph.id)}
-                  className="flex items-center gap-2 group transition-all text-left relative shrink-0 cursor-pointer"
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-mono font-bold transition-all ${
-                      isActive
-                        ? "bg-brand-500 text-white border-2 border-brand-400 ring-4 ring-brand-500/20"
-                        : isPast
-                        ? "bg-brand-900/40 text-brand-300 border border-brand-400/30"
-                        : "bg-white/5 text-gray-500 border border-white/5 hover:bg-white/10 hover:text-gray-300"
-                    }`}
-                  >
-                    {ph.id}
-                  </div>
-                  <div className="flex flex-col">
-                    <span
-                      className={`text-[11px] font-mono leading-none tracking-wider uppercase font-semibold ${
-                        isActive ? "text-brand-300" : isPast ? "text-gray-300" : "text-gray-500 group-hover:text-gray-450"
-                      }`}
-                    >
-                      {ph.name}
-                    </span>
-                    <span className="text-[9px] text-gray-500 line-clamp-1">{ph.desc}</span>
-                  </div>
-                  {idx < WORKFLOW_PHASES.length - 1 && (
-                    <ChevronRight className="w-3.5 h-3.5 text-gray-700 ml-2" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Phase Action Container */}
-        <div className="glass-effect rounded-3xl border-white/5 p-5 md:p-6 shadow-xl shadow-black/40 flex-grow flex flex-col justify-between">
-          
-          <div className="flex-grow">
-            {project.currentPhase === "A" && (
+        {/* Tab: Workspace */}
+        {activeTab === "workspace" && (
+          <>
+            {/* If Phase A (Intake), render the new OS Intake Dashboard */}
+            {project.currentPhase === "A" ? (
               <ResearchIntakeWizard
                 project={project}
                 updateProject={updateProject}
                 onNext={navigateNext}
+                intakeProgress={intakeProgress}
               />
-            )}
+            ) : (
+              <>
+                {/* Step progress sidebar rail */}
+                <div className="rounded-2xl p-4 overflow-x-auto shrink-0 scrollbar-none bg-[#FFFFFF] border border-[#E5E7EB] shadow-sm">
+                  <div className="flex items-center justify-between lg:justify-around gap-4 min-w-[900px]">
+                    {WORKFLOW_PHASES.map((ph, idx) => {
+                      const isActive = project.currentPhase === ph.id;
+                      const isPast = WORKFLOW_PHASES.findIndex((p) => p.id === project.currentPhase) > idx;
+                      
+                      return (
+                        <button
+                          key={ph.id}
+                          onClick={() => handlePhaseChange(ph.id)}
+                          className="flex items-center gap-2 group transition-all text-left relative shrink-0 cursor-pointer"
+                        >
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-mono font-bold transition-all ${
+                              isActive
+                                ? "bg-[#1A365D] text-white border-2 border-[#1A365D] ring-4 ring-[#1A365D]/10"
+                                : isPast
+                                ? "bg-[#1A365D]/10 text-[#1A365D] border border-[#1A365D]/20"
+                                : "bg-white text-gray-400 border border-[#E5E7EB] hover:bg-gray-50"
+                            }`}
+                          >
+                            {ph.id}
+                          </div>
+                          <div className="flex flex-col">
+                            <span
+                              className={`text-[11px] font-mono leading-none tracking-wider uppercase font-semibold ${
+                                isActive ? "text-[#1A365D]" : isPast ? "text-gray-700" : "text-gray-400 group-hover:text-gray-500"
+                              }`}
+                            >
+                              {ph.name}
+                            </span>
+                            <span className="text-[9px] text-gray-400 line-clamp-1">{ph.desc}</span>
+                          </div>
+                          {idx < WORKFLOW_PHASES.length - 1 && (
+                            <ChevronRight className="w-3.5 h-3.5 text-gray-400 ml-2" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            {project.currentPhase === "B" && (
-              <GroundingMapDisplay
-                project={project}
-                updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
-              />
-            )}
+                {/* Phase Action Container */}
+                <div className="rounded-3xl p-5 md:p-6 shadow-sm border border-[#E5E7EB] flex-grow flex flex-col justify-between bg-[#FFFFFF]">
+                  <div className="flex-grow">
+                    {project.currentPhase === "B" && (
+                      <GroundingMapDisplay
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
 
-            {project.currentPhase === "C" && (
-              <DataDiscoveryPanel
-                project={project}
-                updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
-              />
-            )}
+                    {project.currentPhase === "C" && (
+                      <DataDiscoveryPanel
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
 
-            {project.currentPhase === "D" && (
+                    {project.currentPhase === "D" && (
+                      <JournalDiscoveryPanel
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
+
+                    {project.currentPhase === "E" && (
+                      <ComplianceChecklistPanel
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
+
+                    {project.currentPhase === "F" && (
+                      <ManuscriptDraftingWorkspace
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
+
+                    {project.currentPhase === "G" && (
+                      <QualityControlSuite
+                        project={project}
+                        updateProject={updateProject}
+                        onNext={navigateNext}
+                        onBack={navigateBack}
+                      />
+                    )}
+
+                    {(project.currentPhase === "H" || project.currentPhase === "I") && (
+                      <SubmissionPackagingSuite
+                        project={project}
+                        updateProject={updateProject}
+                        onBack={navigateBack}
+                      />
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {/* Tab: Knowledge Vault */}
+        {activeTab === "vault" && (
+          <div className="grid grid-cols-1 gap-6">
+            <ThesisReader />
+            <VedicDatabase />
+          </div>
+        )}
+
+        {/* Tab: Research Agents */}
+        {activeTab === "agents" && (
+          <ActiveAgentsPanel project={project} />
+        )}
+
+        {/* Tab: Publishing Hub */}
+        {activeTab === "publishing" && (
+          <div className="grid grid-cols-1 gap-6">
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
+              <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
+                <Award className="w-4 h-4 text-[#C08A3E]" />
+                Journal Matching Agent
+              </h2>
               <JournalDiscoveryPanel
                 project={project}
                 updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
+                onNext={() => {}}
+                onBack={() => {}}
               />
-            )}
-
-            {project.currentPhase === "E" && (
-              <ComplianceChecklistPanel
-                project={project}
-                updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
-              />
-            )}
-
-            {project.currentPhase === "F" && (
-              <ManuscriptDraftingWorkspace
-                project={project}
-                updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
-              />
-            )}
-
-            {project.currentPhase === "G" && (
-              <QualityControlSuite
-                project={project}
-                updateProject={updateProject}
-                onNext={navigateNext}
-                onBack={navigateBack}
-              />
-            )}
-
-            {(project.currentPhase === "H" || project.currentPhase === "I") && (
+            </div>
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
+              <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
+                <FileSpreadsheet className="w-4 h-4 text-[#C08A3E]" />
+                Submission Packaging Workbench
+              </h2>
               <SubmissionPackagingSuite
                 project={project}
                 updateProject={updateProject}
-                onBack={navigateBack}
+                onBack={() => {}}
               />
-            )}
+            </div>
           </div>
+        )}
 
-        </div>
+        {/* Tab: Citation Center */}
+        {activeTab === "citation" && (
+          <div className="grid grid-cols-1 gap-6">
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
+              <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
+                <BookOpenCheck className="w-4 h-4 text-[#C08A3E]" />
+                Citation Discovery & Textual Grounding
+              </h2>
+              <DataDiscoveryPanel
+                project={project}
+                updateProject={updateProject}
+                onNext={() => {}}
+                onBack={() => {}}
+              />
+            </div>
+            <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
+              <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-[#C08A3E]" />
+                Author Guidelines Parsing & Auditing
+              </h2>
+              <ComplianceChecklistPanel
+                project={project}
+                updateProject={updateProject}
+                onNext={() => {}}
+                onBack={() => {}}
+              />
+            </div>
+          </div>
+        )}
 
+        {/* Tab: Settings */}
+        {activeTab === "settings" && (
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm space-y-6">
+            <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] border-b border-[#E5E7EB] pb-3 flex items-center gap-2">
+              <Settings className="w-4 h-4 text-[#C08A3E]" />
+              AI Generation Engine Configuration
+            </h2>
+            <SettingsTabContent project={project} updateProject={updateProject} />
+          </div>
+        )}
       </main>
 
       {/* Footer bar */}
-      <footer className="border-t border-[#D1CEC7] bg-[#F2EFE9] px-6 py-4 flex flex-col md:flex-row items-center justify-between text-xs text-[#8C887F] gap-2 font-mono">
+      <footer className="border-t border-[#E5E7EB] bg-[#FFFFFF] px-6 py-4 flex flex-col md:flex-row items-center justify-between text-xs text-[#8C887F] gap-2 font-mono shrink-0">
         <span className="text-[10px] uppercase tracking-wider">
-          System Core: <span className="text-[#1A1A1A] font-semibold">Gemini 3.5 Flash</span> | UTC Time: 2026-06-16
+          System Core: <span className="text-[#1A365D] font-bold">Scholar Agentic OS v1.0</span> | State: <span className="text-emerald-600 font-bold">Active</span>
         </span>
         <span className="text-center md:text-right text-[10px] leading-relaxed max-w-xl">
           Academic Integrity Protocol // All AI-assisted research components are and must be explicitly attributed or annotated prior to publication submission.
@@ -297,199 +531,587 @@ export default function App() {
 
       {isPdfModalOpen && (
         <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-          <div className="w-full max-w-5xl bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+          <div className="w-full max-w-5xl bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh] border border-[#E5E7EB]">
             {/* Modal Navigation Header */}
-            <div className="bg-[#FAF9F6] border-b border-[#D1CEC7] px-6 py-4 flex items-center justify-between shrink-0">
+            <div className="bg-[#FAF8F5] border-b border-[#E5E7EB] px-6 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#1A1A1A]" />
-                <h3 className="text-xs font-semibold text-[#1A1A1A] font-mono uppercase tracking-widest">
+                <FileText className="w-5 h-5 text-[#1A365D]" />
+                <h3 className="text-xs font-semibold text-[#1A365D] font-mono uppercase tracking-widest">
                   Live Manuscript Compilation Workbench
                 </h3>
               </div>
               <button
                 onClick={() => setIsPdfModalOpen(false)}
                 className="p-1 px-3 bg-red-100/30 border border-red-200 hover:bg-red-100 text-[#9C2E2E] rounded text-[11px] font-mono uppercase cursor-pointer transition-all font-semibold"
-                title="Close manuscript view"
               >
                 Dismiss Preview
               </button>
             </div>
             
             {/* PDF Render box */}
-            <div className="overflow-y-auto grow bg-[#EDECE7]">
+            <div className="overflow-y-auto grow bg-[#F8FAFC]">
               <ManuscriptPDFViewer project={project} />
             </div>
           </div>
         </div>
       )}
 
-      {isSettingsOpen && (
-        <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-          <div className="w-full max-w-lg bg-[#F9F7F2] border border-[#D1CEC7] rounded-2xl overflow-hidden shadow-2xl flex flex-col">
-            <div className="bg-[#FAF9F6] border-b border-[#D1CEC7] px-6 py-4 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <Settings className="w-5 h-5 text-[#1A1A1A]" />
-                <h3 className="text-xs font-semibold text-[#1A1A1A] font-mono uppercase tracking-widest">
-                  AI Generation Engine Configuration
-                </h3>
-              </div>
+    </div>
+  );
+}
+
+// Subcomponent: Inline Settings Tab Content
+interface SettingsTabContentProps {
+  project: PaperProject;
+  updateProject: (fields: Partial<PaperProject>) => void;
+}
+
+function SettingsTabContent({ project, updateProject }: SettingsTabContentProps) {
+  const [googleId, setGoogleId] = useState(() => localStorage.getItem("phd_google_client_id") || "");
+  const [facebookId, setFacebookId] = useState(() => localStorage.getItem("phd_facebook_app_id") || "");
+  const [twilioSid, setTwilioSid] = useState(() => localStorage.getItem("phd_twilio_sid") || "");
+  const [twilioToken, setTwilioToken] = useState(() => localStorage.getItem("phd_twilio_token") || "");
+  const [twilioFrom, setTwilioFrom] = useState(() => localStorage.getItem("phd_twilio_from") || "");
+
+  const saveKey = (key: string, val: string) => {
+    localStorage.setItem(key, val);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+          Select AI Provider
+        </label>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {[
+            { id: "gemini", name: "Gemini", desc: "Google" },
+            { id: "openai", name: "ChatGPT", desc: "OpenAI" },
+            { id: "ollama", name: "Ollama", desc: "Local" },
+            { id: "custom", name: "Custom", desc: "Proxy" }
+          ].map((prov) => {
+            const isSelected = project.aiSettings?.provider === prov.id;
+            return (
               <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="p-1 px-3 bg-red-100/30 border border-red-200 hover:bg-red-100 text-[#9C2E2E] rounded text-[11px] font-mono uppercase cursor-pointer transition-all font-semibold"
+                key={prov.id}
+                onClick={() => {
+                  const updatedSettings = { ...project.aiSettings, provider: prov.id as any };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                className={`p-2.5 border rounded-xl flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                  isSelected
+                    ? "bg-[#1A365D] text-white border-[#1A365D] shadow-md font-bold"
+                    : "bg-[#FAF9F6] text-[#1A365D] border-[#E5E7EB] hover:bg-neutral-50"
+                }`}
               >
-                Close Settings
+                <span className="text-xs font-bold font-mono uppercase tracking-wider">{prov.name}</span>
+                <span className="text-[9px] opacity-70 mt-1 font-sans">{prov.desc}</span>
               </button>
-            </div>
-            
-            <div className="p-6 space-y-6 overflow-y-auto">
-              <div className="space-y-2">
-                <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-                  Select AI Provider
-                </label>
-                <div className="grid grid-cols-3 gap-3">
-                  {[
-                    { id: "gemini", name: "Gemini 3.5", desc: "Google Cloud" },
-                    { id: "ollama", name: "Ollama", desc: "Local Server" },
-                    { id: "custom", name: "Custom", desc: "Local OpenAI" }
-                  ].map((prov) => {
-                    const isSelected = project.aiSettings?.provider === prov.id;
-                    return (
-                      <button
-                        key={prov.id}
-                        onClick={() => {
-                          const updatedSettings = { ...project.aiSettings, provider: prov.id as any };
-                          updateProject({ aiSettings: updatedSettings });
-                        }}
-                        className={`p-3 border rounded-xl flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
-                          isSelected
-                            ? "bg-[#1A1A1A] text-[#FAF9F6] border-[#1A1A1A]"
-                            : "bg-[#FAF9F6] text-[#1A1A1A] border-[#D1CEC7] hover:bg-[#EFECE6]"
-                        }`}
-                      >
-                        <span className="text-xs font-bold font-mono uppercase tracking-wider">{prov.name}</span>
-                        <span className="text-[9px] opacity-70 mt-1 font-sans">{prov.desc}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {project.aiSettings?.provider === "gemini" && (
+        <div className="space-y-4">
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider font-mono">Cloud Engine Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Using Google's cloud-based **Gemini 3.5 Flash** model. Since this app runs entirely in your browser, you must supply your own Gemini API Key. It is saved securely in your browser's local storage.
+            </p>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+              Google Gemini API Key
+            </label>
+            <input
+              type="password"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              value={project.aiSettings?.geminiApiKey || ""}
+              onChange={(e) => {
+                const updatedSettings = { ...project.aiSettings, geminiApiKey: e.target.value };
+                updateProject({ aiSettings: updatedSettings });
+              }}
+              placeholder="AIzaSy..."
+            />
+            <span className="text-[9px] text-[#8C887F] mt-1 block leading-normal font-sans">
+              Get a free key from <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" className="text-[#C08A3E] underline font-semibold">Google AI Studio</a>.
+            </span>
+          </div>
+
+          {/* Illustrated 3-step setup guide */}
+          <div className="p-4 bg-[#FAF8F5] border border-[#E5E7EB] rounded-xl space-y-2.5">
+            <span className="text-[10px] font-mono uppercase font-bold text-[#8C887F] block">
+              💡 How to get a free API Key in 20 seconds:
+            </span>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[10px] font-sans leading-normal">
+              <div className="p-2.5 bg-white border border-[#E5E7EB] rounded-lg space-y-1">
+                <span className="font-mono text-[#C08A3E] font-bold uppercase block text-[9px]">Step 1</span>
+                <p className="text-[#6B665E]">
+                  Go to <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" className="text-[#C08A3E] underline font-semibold font-sans">Google AI Studio</a> and sign in with Gmail.
+                </p>
               </div>
-
-              {project.aiSettings?.provider === "gemini" && (
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
-                  <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Cloud Engine Enabled</h4>
-                  <p className="text-[11px] text-emerald-950/80 leading-normal">
-                    Using Google's cloud-based **Gemini 3.5 Flash** model. This is fast, highly capable, and fully integrated out-of-the-box. API keys are managed securely in the backend secrets panel.
-                  </p>
-                </div>
-              )}
-
-              {project.aiSettings?.provider === "ollama" && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-2">
-                    <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wider">Local Ollama Setup Requirement</h4>
-                    <p className="text-[11px] text-amber-950/80 leading-normal">
-                      Ensure **Ollama** is running on your Mac/local network (typically `http://localhost:11434`). You must have pulled your target model locally first (e.g. run `ollama pull llama3` in your terminal).
-                    </p>
-                  </div>
-                  
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
-                        Ollama Endpoint URL
-                      </label>
-                      <input
-                        type="text"
-                        className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-lg px-3 py-2 text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] font-mono"
-                        value={project.aiSettings?.ollamaEndpoint}
-                        onChange={(e) => {
-                          const updatedSettings = { ...project.aiSettings, ollamaEndpoint: e.target.value };
-                          updateProject({ aiSettings: updatedSettings });
-                        }}
-                        placeholder="http://localhost:11434"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
-                        Local Model Name
-                      </label>
-                      <input
-                        type="text"
-                        className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-lg px-3 py-2 text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] font-mono"
-                        value={project.aiSettings?.ollamaModel}
-                        onChange={(e) => {
-                          const updatedSettings = { ...project.aiSettings, ollamaModel: e.target.value };
-                          updateProject({ aiSettings: updatedSettings });
-                        }}
-                        placeholder="llama3"
-                      />
-                      <span className="text-[9px] text-[#8C887F] mt-1 block leading-normal">
-                        e.g. `llama3`, `mistral`, `gemma2`, `phi3`, etc. Must match the model name listed in `ollama list`.
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {project.aiSettings?.provider === "custom" && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl space-y-2">
-                    <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wider">Custom OpenAI-Compatible API</h4>
-                    <p className="text-[11px] text-amber-950/80 leading-normal">
-                      Connect to local model servers like **LM Studio**, **Llama.cpp**, or **LocalAI** that provide an OpenAI-compatible `/v1/chat/completions` endpoint.
-                    </p>
-                  </div>
-                  
-                  <div className="space-y-3">
-                    <div>
-                      <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
-                        API Endpoint Base URL
-                      </label>
-                      <input
-                        type="text"
-                        className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-lg px-3 py-2 text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] font-mono"
-                        value={project.aiSettings?.customEndpoint}
-                        onChange={(e) => {
-                          const updatedSettings = { ...project.aiSettings, customEndpoint: e.target.value };
-                          updateProject({ aiSettings: updatedSettings });
-                        }}
-                        placeholder="http://localhost:1234/v1"
-                      />
-                      <span className="text-[9px] text-[#8C887F] mt-1 block leading-normal">
-                        Must include `/v1` or equivalent base path (e.g. `http://localhost:1234/v1`).
-                      </span>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
-                        Model Identifier
-                      </label>
-                      <input
-                        type="text"
-                        className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-lg px-3 py-2 text-xs text-[#1A1A1A] focus:outline-none focus:border-[#1A1A1A] font-mono"
-                        value={project.aiSettings?.customModel}
-                        onChange={(e) => {
-                          const updatedSettings = { ...project.aiSettings, customModel: e.target.value };
-                          updateProject({ aiSettings: updatedSettings });
-                        }}
-                        placeholder="llama3"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-            
-            <div className="bg-[#FAF9F6] border-t border-[#D1CEC7] px-6 py-4 flex justify-end shrink-0">
-              <button
-                onClick={() => setIsSettingsOpen(false)}
-                className="px-5 py-2 bg-[#1A1A1A] text-[#FAF9F6] hover:bg-neutral-800 rounded-lg text-xs font-mono uppercase tracking-wider cursor-pointer font-semibold"
-              >
-                Apply & Save Settings
-              </button>
+              <div className="p-2.5 bg-white border border-[#E5E7EB] rounded-lg space-y-1">
+                <span className="font-mono text-[#C08A3E] font-bold uppercase block text-[9px]">Step 2</span>
+                <p className="text-[#6B665E]">
+                  Click the blue <strong>"Get API Key"</strong> button at the top left of the dashboard.
+                </p>
+              </div>
+              <div className="p-2.5 bg-white border border-[#E5E7EB] rounded-lg space-y-1">
+                <span className="font-mono text-[#C08A3E] font-bold uppercase block text-[9px]">Step 3</span>
+                <p className="text-[#6B665E]">
+                  Copy the key (starts with <code>AIzaSy...</code>) and paste it in the box above!
+                </p>
+              </div>
             </div>
           </div>
         </div>
       )}
 
+      {project.aiSettings?.provider === "openai" && (
+        <div className="space-y-4">
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider font-mono">OpenAI ChatGPT Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Using OpenAI's official cloud models. Supply your own OpenAI API Key (starts with `sk-`). It is saved securely in your browser's local storage.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                OpenAI API Key
+              </label>
+              <input
+                type="password"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.openaiApiKey || ""}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, openaiApiKey: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="sk-..."
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Select Model
+              </label>
+              <select
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.openaiModel || "gpt-4o-mini"}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, openaiModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+              >
+                <option value="gpt-4o-mini">gpt-4o-mini (Fast & Cost-Efficient)</option>
+                <option value="gpt-4o">gpt-4o (High-Rigor Academic Reasoning)</option>
+                <option value="o1-mini">o1-mini (Advanced Logical Synthesis)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {project.aiSettings?.provider === "ollama" && (
+        <div className="space-y-4">
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wider font-mono">Local Ollama Setup Requirement</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Ensure **Ollama** is running on your Mac/local network (typically `http://localhost:11434`). 
+              *Tip: Launch Ollama with `OLLAMA_ORIGINS="*"` in your terminal to enable browser calls.*
+            </p>
+          </div>
+          
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Ollama Endpoint URL
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.ollamaEndpoint}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, ollamaEndpoint: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="http://localhost:11434"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Local Model Name
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.ollamaModel}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, ollamaModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="llama3"
+              />
+              <span className="text-[9px] text-[#8C887F] mt-1 block leading-normal font-sans">
+                e.g. `llama3`, `mistral`, `gemma2`, `phi3`, etc. Must match the model name listed in `ollama list`.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {project.aiSettings?.provider === "custom" && (
+        <div className="space-y-4">
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wider font-mono">Custom OpenAI-Compatible API</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Connect to local model servers like **LM Studio**, **Llama.cpp**, or **LocalAI** that provide an OpenAI-compatible `/v1/chat/completions` endpoint.
+            </p>
+          </div>
+          
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                API Endpoint Base URL
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.customEndpoint}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, customEndpoint: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="http://localhost:1234/v1"
+              />
+              <span className="text-[9px] text-[#8C887F] mt-1 block leading-normal font-sans">
+                Must include `/v1` or equivalent base path (e.g. `http://localhost:1234/v1`).
+              </span>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Model Identifier
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.customModel}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, customModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="llama3"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Social Login & OTP Keys Section */}
+      <div className="border-t border-[#E5E7EB] pt-6 space-y-4">
+        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#1A365D] flex items-center gap-1.5">
+          <Key className="w-3.5 h-3.5 text-[#C08A3E]" />
+          Identity Providers & OTP Gateway Configuration
+        </h3>
+        <p className="text-[11px] text-[#6B665E] leading-normal font-sans">
+          Provide your developer API keys to enable real Google & Facebook sign-ins, and send real OTP codes via Twilio's WhatsApp Business sandbox.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Google Client ID */}
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+              Google Client ID
+            </label>
+            <input
+              type="text"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              placeholder="e.g. xxxxxxx.apps.googleusercontent.com"
+              value={googleId}
+              onChange={(e) => {
+                setGoogleId(e.target.value);
+                saveKey("phd_google_client_id", e.target.value);
+              }}
+            />
+          </div>
+
+          {/* Facebook App ID */}
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+              Facebook App ID
+            </label>
+            <input
+              type="text"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              placeholder="e.g. 1592XXXXXXXXXX"
+              value={facebookId}
+              onChange={(e) => {
+                setFacebookId(e.target.value);
+                saveKey("phd_facebook_app_id", e.target.value);
+              }}
+            />
+          </div>
+
+          {/* Twilio SID */}
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+              Twilio Account SID
+            </label>
+            <input
+              type="text"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxx"
+              value={twilioSid}
+              onChange={(e) => {
+                setTwilioSid(e.target.value);
+                saveKey("phd_twilio_sid", e.target.value);
+              }}
+            />
+          </div>
+
+          {/* Twilio Token */}
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+              Twilio Auth Token
+            </label>
+            <input
+              type="password"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              placeholder="••••••••••••••••••••••••••••••••"
+              value={twilioToken}
+              onChange={(e) => {
+                setTwilioToken(e.target.value);
+                saveKey("phd_twilio_token", e.target.value);
+              }}
+            />
+          </div>
+
+          {/* Twilio WhatsApp Number */}
+          <div className="space-y-1 md:col-span-2">
+            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+              Twilio WhatsApp From Number
+            </label>
+            <input
+              type="text"
+              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+              placeholder="whatsapp:+14155238886 (Twilio Sandbox sender)"
+              value={twilioFrom}
+              onChange={(e) => {
+                setTwilioFrom(e.target.value);
+                saveKey("phd_twilio_from", e.target.value);
+              }}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Subcomponent: Interactive OS Active Agents Panel
+interface ActiveAgentsPanelProps {
+  project: PaperProject;
+}
+
+function ActiveAgentsPanel({ project }: ActiveAgentsPanelProps) {
+  const [selectedAgent, setSelectedAgent] = useState("Literature Review Agent");
+  const [query, setQuery] = useState("");
+  const [response, setResponse] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const agents = [
+    { name: "Literature Review Agent", role: "Critical literature hermeneutics, source grounding", status: "Online" },
+    { name: "Citation Agent", role: "Sanskrit scriptural citation verification, indexing", status: "Online" },
+    { name: "Methodology Agent", role: "Epistemological rigor audit, method modeling", status: "Online" },
+    { name: "Journal Matching Agent", role: "Elsevier / Springer Scopus WoS index matching", status: "Online" },
+    { name: "Ethics & Integrity Agent", role: "Plagiarism audit, Vedic moral alignment checks", status: "Online" },
+    { name: "Manuscript Structuring Agent", role: "Structural outlines, wordcount balancing", status: "Online" }
+  ];
+
+  const suggestedQueries: Record<string, string[]> = {
+    "Literature Review Agent": [
+      "What are the primary Kautilyan statecraft constructs for corporate stewardship?",
+      "How do Upanishadic notions of trusteeship challenge shareholder-primacy?"
+    ],
+    "Citation Agent": [
+      "Provide Rigveda Sanskrit verses on collective sharing of assets.",
+      "Show Sanskrit verse citation and translation for Isavasya Upanishad Verse 1."
+    ],
+    "Methodology Agent": [
+      "How do I justify integrating classical Sanskrit hermeneutics into a conceptual CSR study?",
+      "What are the research limitations of Kautilyan text comparisons?"
+    ],
+    "Journal Matching Agent": [
+      "What Scopus indexed business ethics journals are best suited for Eastern philosophy studies?",
+      "Suggest double-blind peer-reviewed journals with low/zero publishing charges (APC)."
+    ],
+    "Ethics & Integrity Agent": [
+      "Draft a statement of academic integrity for Vedic-grounded corporate responsibility study.",
+      "Check for potential biases when comparing Eastern cosmic-moral models with Western CSR."
+    ],
+    "Manuscript Structuring Agent": [
+      "What is the standard outline for a conceptual academic article in business philosophy?",
+      "How do I balance word count between scriptural hermeneutics and ESG framework comparisons?"
+    ]
+  };
+
+  const activeAgentInfo = agents.find(a => a.name === selectedAgent) || agents[0];
+
+  const handleConsult = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    setLoading(true);
+    setResponse("");
+    try {
+      const result = await draftSection({
+        sectionName: `Agent Consultation: ${selectedAgent}`,
+        sectionOutline: `Query: ${query}`,
+        userStyleSample: project.styleAspiration || "Academic, rigorous",
+        includeScriptures: true,
+        draftInstruction: `Act as the ${selectedAgent}. Role: ${activeAgentInfo.role}. Answer the scholar's query: "${query}" in the context of their research: Title: "${project.title || "Untitled"}", Objectives: "${project.objectives || "Not specified"}". Provide rigorous, publication-grade academic feedback.`,
+        projectState: project
+      });
+      setResponse(result);
+    } catch (err: any) {
+      setResponse(`Consultation failed: ${err.message || "Please check your AI Settings and API keys."}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(response);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-in">
+      {/* Agents Selection Card */}
+      <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 shadow-sm space-y-4 hover-lift">
+        <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] border-b border-[#E5E7EB] pb-2 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-[#C08A3E]" />
+          OS Active Agents
+        </h3>
+        <div className="flex flex-col gap-2">
+          {agents.map((agent) => {
+            const isSelected = selectedAgent === agent.name;
+            return (
+              <button
+                key={agent.name}
+                onClick={() => {
+                  setSelectedAgent(agent.name);
+                  setResponse("");
+                }}
+                className={`w-full text-left p-3 border rounded-xl transition-all duration-200 cursor-pointer flex flex-col gap-1 ${
+                  isSelected
+                    ? "bg-[#1A365D] text-white border-[#1A365D] shadow-sm"
+                    : "bg-[#FAF8F5] text-[#1A365D] border-[#E5E7EB] hover:bg-neutral-50 hover:border-[#C08A3E]/20"
+                }`}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span className="text-xs font-bold font-sans">{agent.name}</span>
+                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1 ${
+                    isSelected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-800"
+                  }`}>
+                    <span className={`w-1 h-1 rounded-full ${isSelected ? "bg-white" : "bg-emerald-500"} animate-pulse`}></span>
+                    {agent.status}
+                  </span>
+                </div>
+                <span className={`text-[10px] ${isSelected ? "text-white/80" : "text-[#6B665E]"} leading-normal font-sans`}>
+                  {agent.role}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Agent Chat Console Card */}
+      <div className="lg:col-span-2 bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm flex flex-col justify-between space-y-6 hover-lift">
+        <div>
+          <div className="border-b border-[#E5E7EB] pb-3 mb-4">
+            <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D]">
+              Agent Console: {selectedAgent}
+            </h3>
+            <p className="text-[11px] text-[#6B665E] font-sans mt-0.5">
+              Consult this co-agent directly regarding scriptural references, methodological design, or structural advice.
+            </p>
+          </div>
+
+          {response ? (
+            <div className="bg-[#FAF8F5] border border-[#E5E7EB] rounded-xl p-4 text-xs text-[#1A365D] leading-relaxed max-h-[300px] overflow-y-auto whitespace-pre-wrap font-sans relative animate-fade-in shadow-inner">
+              <div className="flex justify-between items-center mb-2 border-b border-[#E5E7EB] pb-1.5">
+                <span className="font-bold text-[10px] font-mono text-[#C08A3E] uppercase tracking-wider">
+                  Agent Feedback:
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="px-2 py-0.5 border border-[#E5E7EB] hover:bg-white text-[9px] font-mono uppercase rounded text-gray-500 hover:text-[#1A365D] transition-colors cursor-pointer"
+                >
+                  {copied ? "Copied!" : "Copy Text"}
+                </button>
+              </div>
+              {response}
+            </div>
+          ) : (
+            <div className="h-[200px] border border-dashed border-[#E5E7EB] rounded-xl flex flex-col items-center justify-center text-xs text-gray-400 font-sans italic p-4 text-center gap-1">
+              <span>Send a custom query or select a suggestion below.</span>
+              <span className="text-[10px] text-gray-300">The agent will return publication-ready academic references and insights.</span>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleConsult} className="space-y-4">
+          {/* Suggestions List */}
+          <div className="space-y-1.5 pt-1">
+            <span className="block text-[9px] font-mono text-[#8C887F] uppercase tracking-wider font-bold">Suggested Prompts:</span>
+            <div className="flex flex-col gap-1.5">
+              {(suggestedQueries[selectedAgent] || []).map((suggestion, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setQuery(suggestion)}
+                  className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E2E8F0] hover:border-[#C08A3E]/45 hover:bg-white text-[#6B665E] hover:text-[#1A365D] text-[10px] rounded-lg transition-all font-sans cursor-pointer text-left block"
+                >
+                  💡 {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <textarea
+            required
+            rows={3}
+            className="w-full p-3 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+            placeholder={`Ask the ${selectedAgent} a question about your project...`}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-5 py-2 bg-[#1A365D] hover:bg-[#1A365D]/90 disabled:bg-gray-300 text-white text-xs font-mono font-bold uppercase tracking-widest rounded-lg cursor-pointer transition-all flex items-center gap-1.5 shadow-sm"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Analyzing...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Consult Agent</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

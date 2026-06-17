@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PaperProject, GroundingMap } from "../types";
 import { Sparkles, BrainCircuit, Anchor, CheckCircle, RefreshCcw } from "lucide-react";
+import { generateDissertationGrounding } from "../services/aiService";
 
 interface GroundingMapDisplayProps {
   project: PaperProject;
@@ -56,24 +57,11 @@ export default function GroundingMapDisplay({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/dissertation-grounding", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(project),
-      });
-
-      if (!response.ok) {
-        const errJson = await response.json().catch(() => ({}));
-        throw new Error(errJson.error || "Failed to establish grounding map due to API limitations. Please use the offline standard template.");
-      }
-
-      const mapData = (await response.json()) as GroundingMap;
+      const mapData = await generateDissertationGrounding(project);
       updateProject({ groundingMap: mapData });
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "An error occurred while running the Grounding expert agent.");
+      setError(err.message || "An error occurred while running the Grounding expert agent. Check your API settings.");
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PaperProject, RecommendJournal } from "../types";
 import { BookOpen, Sparkles, Check, ChevronRight } from "lucide-react";
+import { discoverJournals } from "../services/aiService";
 
 interface JournalDiscoveryPanelProps {
   project: PaperProject;
@@ -39,7 +40,7 @@ export default function JournalDiscoveryPanel({
         ranking: "FT50, Scopus Q1, Web of Science high JIF.",
         feeStatus: "Zero fee subscription track available; high prestige peer venue.",
         submissionOpenness: "Average 8-12 weeks comprehensive academic review.",
-        reviewContext: "Double-blind, rigorous, prestigious board.",
+        reviewContext: "Double-blind, prestigious board.",
         whyFit: "Matches Dr. Govinda's high-rigor comparative text analyses aligning Upanishadic and Kautilyan theory."
       }
     ];
@@ -57,21 +58,11 @@ export default function JournalDiscoveryPanel({
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/generate/journal-discovery", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(project),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to consult Scopus & WoS index registries due to API load limits. Please use the offline recommended list.");
-      }
-
-      const data = await response.json();
+      const data = await discoverJournals(project);
       setShortlist(data.journals || []);
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "Failed to search for journals.");
+      setError(err.message || "Failed to search for journals. Check your API settings.");
     } finally {
       setLoading(false);
     }
