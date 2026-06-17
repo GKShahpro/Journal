@@ -114,8 +114,34 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   const [whatsappSending, setWhatsappSending] = useState(false);
   const [otpBypassNotice, setOtpBypassNotice] = useState<string | null>(null);
 
-  // Load profiles list and identity SDKs on mount
+  // Load profiles list and check for OAuth redirect callbacks on mount
   useEffect(() => {
+    // Listen for Google OAuth redirect callback token in URL hash
+    const hash = window.location.hash;
+    if (hash) {
+      const params = new URLSearchParams(hash.substring(1));
+      const accessToken = params.get("access_token");
+      if (accessToken) {
+        // Remove hash from URL so it doesn't linger
+        window.history.replaceState(null, "", window.location.pathname);
+        
+        setLoading(true);
+        fetch(`https://www.googleapis.com/oauth2/v3/userinfo?access_token=${accessToken}`)
+          .then(res => {
+            if (res.ok) return res.json();
+            throw new Error("Failed to fetch Google profile");
+          })
+          .then(data => {
+            handleSocialSignIn(data.name || data.email, data.email, "google");
+          })
+          .catch(err => {
+            console.error("Google OAuth callback error:", err);
+            setError("Google authentication failed. Please try again.");
+            setLoading(false);
+          });
+      }
+    }
+
     const saved = localStorage.getItem(PROFILES_LIST_KEY);
     if (saved) {
       try {
@@ -130,36 +156,6 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
       }
     } else {
       setActiveTab("signup");
-    }
-
-    // Dynamic Google GIS client script loader
-    if (!document.getElementById("google-gsi-script")) {
-      const script = document.createElement("script");
-      script.id = "google-gsi-script";
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      document.body.appendChild(script);
-    }
-
-    // Dynamic Facebook SDK script loader
-    if (!document.getElementById("facebook-jssdk")) {
-      const script = document.createElement("script");
-      script.id = "facebook-jssdk";
-      script.src = "https://connect.facebook.net/en_US/sdk.js";
-      script.async = true;
-      script.defer = true;
-      document.body.appendChild(script);
-
-      (window as any).fbAsyncInit = function() {
-        const fbAppId = localStorage.getItem("phd_facebook_app_id") || "";
-        (window as any).FB.init({
-          appId      : fbAppId || "123456789", // Fallback sandbox ID
-          cookie     : true,
-          xfbml      : true,
-          version    : "v18.0"
-        });
-      };
     }
   }, []);
 
@@ -398,56 +394,28 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   };
 
   const triggerGoogleSignIn = () => {
-    let googleClientId = localStorage.getItem("phd_google_client_id") || "";
+    const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem("phd_google_client_id") || "";
     
-    // Check if the stored client ID is invalid
-    if (googleClientId && !googleClientId.trim().endsWith(".apps.googleusercontent.com")) {
-      localStorage.removeItem("phd_google_client_id");
-      googleClientId = "";
-      setError("The stored Google Client ID was invalid and has been reset. Please enter a valid one.");
+    if (!googleClientId) {
+      setError("Google Client ID is not configured. Please add VITE_GOOGLE_CLIENT_ID to your Vercel Environment Variables or .env file to enable Google authentication.");
+      return;
     }
 
-    if (!googleClientId) {
-      setPromptKeyType("google");
-      setKeyValueInput("");
+    if (!googleClientId.trim().endsWith(".apps.googleusercontent.com")) {
+      setError("Invalid Google Client ID. It must end with '.apps.googleusercontent.com'. Check your environment variables or local storage.");
       return;
     }
 
     try {
-      if (!(window as any).google?.accounts?.oauth2) {
-        setError("Google Identity Services script is still loading. Please try again in a moment.");
-        return;
-      }
-
-      const client = (window as any).google.accounts.oauth2.initTokenClient({
-        client_id: googleClientId,
-        scope: "profile email",
-        callback: async (tokenResponse: any) => {
-          if (tokenResponse && tokenResponse.access_token) {
-            try {
-              setLoading(true);
-              const res = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo?access_token=${tokenResponse.access_token}`);
-              if (res.ok) {
-                const data = await res.json();
-                handleSocialSignIn(data.name || data.email, data.email, "google");
-              } else {
-                setError("Failed to fetch profile details using Google access token.");
-                setLoading(false);
-              }
-            } catch (fetchErr) {
-              console.error(fetchErr);
-              setError("Network error fetching Google profile details.");
-              setLoading(false);
-            }
-          } else {
-            setError("Google login authorization failed.");
-          }
-        }
-      });
-      client.requestAccessToken();
+      // Clean up hash to prevent looping on reload/back button
+      window.location.hash = "";
+      
+      const redirectUri = window.location.origin;
+      const scope = encodeURIComponent("profile email");
+      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${googleClientId.trim()}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${scope}`;
     } catch (e: any) {
       console.error(e);
-      setError(`Google Sign-In initialization failed: ${e.message}`);
+      setError(`Google Sign-In redirection failed: ${e.message}`);
     }
   };
 
