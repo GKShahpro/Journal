@@ -19,7 +19,72 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { username, fullName, email, phone, affiliation, authenticId } = req.body;
+    const { username, fullName, email, phone, affiliation, authenticId, otp } = req.body;
+
+    // Handle verification OTP dispatch if otp parameter is passed
+    if (otp) {
+      if (!email) {
+        return res.status(400).json({ error: "Missing email address for OTP dispatch." });
+      }
+
+      const apiKey = process.env.RESEND_API_KEY;
+      let emailSent = false;
+      let errorDetails = "";
+
+      if (apiKey) {
+        const emailHtml = `
+          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #D1CEC7; border-radius: 12px; background-color: #FAF8F5; color: #1A365D;">
+            <h2 style="font-family: serif; font-style: italic; color: #1A365D; border-bottom: 1px solid #D1CEC7; padding-bottom: 10px;">Scholar OS Email Verification</h2>
+            <p>Hello,</p>
+            <p>Thank you for registering a Scholar Identity with <strong>Scholar Agentic OS</strong>.</p>
+            <p>Your 6-digit email verification OTP code is:</p>
+            <div style="font-size: 24px; font-weight: bold; letter-spacing: 4px; text-align: center; padding: 15px; margin: 20px 0; background-color: #1A365D; color: white; border-radius: 8px;">
+              ${otp}
+            </div>
+            <p>Please enter this code in the registration screen to verify your email address and unlock your workspace.</p>
+            <p style="font-size: 11px; color: #6B665E; margin-top: 30px; border-top: 1px solid #E2E8F0; padding-top: 10px;">
+              This code was requested for the registration of username: <strong>${username || "New Scholar"}</strong>.
+            </p>
+          </div>
+        `;
+
+        try {
+          const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              from: "Scholar Agentic <onboarding@resend.dev>",
+              to: email,
+              subject: `[Verification Code] Scholar Registration OTP`,
+              html: emailHtml
+            })
+          });
+
+          if (response.ok) {
+            emailSent = true;
+          } else {
+            const errText = await response.text();
+            errorDetails = `Resend Error: ${errText}`;
+          }
+        } catch (err: any) {
+          errorDetails = err.message || "Network error sending email";
+        }
+      }
+
+      if (emailSent) {
+        return res.status(200).json({ success: true, emailSent: true });
+      }
+
+      return res.status(200).json({
+        success: true,
+        emailSent: false,
+        requiresClientEmail: true,
+        msg: apiKey ? `Resend failed: ${errorDetails}` : "Resend not configured on server."
+      });
+    }
 
     if (!username || !fullName || !email || !phone || !affiliation || !authenticId) {
       return res.status(400).json({ error: "Missing required registration fields." });

@@ -9,9 +9,11 @@ import ManuscriptDraftingWorkspace from "./components/ManuscriptDraftingWorkspac
 import QualityControlSuite from "./components/QualityControlSuite";
 import SubmissionPackagingSuite from "./components/SubmissionPackagingSuite";
 import ManuscriptPDFViewer from "./components/ManuscriptPDFViewer";
+import { AuthProvider, useAuth } from "./auth/authContext";
+import LoginScreen from "./auth/LoginScreen";
 
 // New components
-import UserProfileGate from "./components/UserProfileGate";
+// import UserProfileGate removed; login handled by LoginScreen
 import ThesisReader from "./components/ThesisReader";
 import VedicDatabase from "./components/VedicDatabase";
 
@@ -26,6 +28,7 @@ import {
   BookOpen, 
   Clock, 
   Trash2, 
+  Key,
   FileText, 
   Settings, 
   LogOut, 
@@ -36,66 +39,26 @@ import {
   Award,
   BookOpenCheck
 } from "lucide-react";
-export default function App() {
-  const [activeProfile, setActiveProfile] = useState<string | null>(() => {
-    return localStorage.getItem("phd_active_session_username");
-  });
 
-  const [project, setProject] = useState<PaperProject | null>(() => {
-    const sessionUser = localStorage.getItem("phd_active_session_username");
-    if (sessionUser) {
-      const savedStateStr = localStorage.getItem(`phd_profile_state_${sessionUser}`);
-      if (savedStateStr) {
-        try {
-          const parsed = JSON.parse(savedStateStr);
-          return parsed.projectState || null;
-        } catch (e) {
-          console.error("Failed to parse initial session project state:", e);
-        }
-      }
-    }
-    return null;
-  });
+export default function AppWrapper() {
+  return (
+    <AuthProvider>
+      <App />
+    </AuthProvider>
+  );
+}
 
-  const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">(() => {
-    const sessionUser = localStorage.getItem("phd_active_session_username");
-    if (sessionUser) {
-      const savedTab = localStorage.getItem(`phd_active_tab_${sessionUser}`);
-      if (savedTab) {
-        return savedTab as any;
-      }
-    }
-    return "workspace";
-  });
-
+function App() {
+  const { user, logout, project, setProject } = useAuth();
+  const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">("workspace");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
 
-  const onProfileActive = (username: string, projectState: PaperProject) => {
-    setActiveProfile(username);
-    setProject(projectState);
-    localStorage.setItem("phd_active_session_username", username);
-    
-    // Restore tab for this profile if exists
-    const savedTab = localStorage.getItem(`phd_active_tab_${username}`);
-    if (savedTab) {
-      setActiveTab(savedTab as any);
-    }
-  };
-
-  const handleTabChange = (tabId: "workspace" | "vault" | "agents" | "publishing" | "citation" | "settings") => {
-    setActiveTab(tabId);
-    if (activeProfile) {
-      localStorage.setItem(`phd_active_tab_${activeProfile}`, tabId);
-    }
-  };
-
   const updateProject = (newFields: Partial<PaperProject>) => {
-    if (!activeProfile || !project) return;
+    if (!user || !project) return;
     const updated = { ...project, ...newFields };
     setProject(updated);
     
-    // Retrieve the existing profile from local storage to preserve metadata like passcodeHash
-    const savedStateStr = localStorage.getItem(`phd_profile_state_${activeProfile}`);
+    const savedStateStr = localStorage.getItem(`phd_profile_state_${user}`);
     let existingProfile = {};
     if (savedStateStr) {
       try {
@@ -107,10 +70,10 @@ export default function App() {
     
     const profileData = {
       ...existingProfile,
-      username: activeProfile,
+      username: user,
       projectState: updated
     };
-    localStorage.setItem(`phd_profile_state_${activeProfile}`, JSON.stringify(profileData));
+    localStorage.setItem(`phd_profile_state_${user}`, JSON.stringify(profileData));
   };
 
   const handlePhaseChange = (phase: typeof WORKFLOW_PHASES[number]["id"]) => {
@@ -162,15 +125,9 @@ export default function App() {
     }
   };
 
-  const handleLogout = () => {
-    setActiveProfile(null);
-    setProject(null);
-    localStorage.removeItem("phd_active_session_username");
-  };
-
-  // If no active profile, show login screen
-  if (!activeProfile || !project) {
-    return <UserProfileGate onProfileActive={onProfileActive} />;
+  // If no user is logged in, show the login screen
+  if (!user) {
+    return <LoginScreen />;
   }
 
   // Calculate Intake Progress
@@ -192,10 +149,7 @@ export default function App() {
   return (
     <div className="min-h-screen blueprint-canvas text-[#1A365D] flex flex-col font-sans selection:bg-[#1A365D] selection:text-white">
       
-      {/* Premium OS Header bar */}
       <header className="sticky top-0 z-50 border-b border-[#E5E7EB] bg-[#FFFFFF] shadow-sm shrink-0">
-        
-        {/* Row 1: Brand & Exit */}
         <div className="px-6 py-4 flex items-center justify-between border-b border-[#E5E7EB]/50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] flex items-center justify-center shrink-0 shadow-sm">
@@ -228,7 +182,7 @@ export default function App() {
               <Trash2 className="w-4 h-4" />
             </button>
             <button
-              onClick={handleLogout}
+              onClick={logout}
               className="px-3.5 py-1.5 border border-red-200 hover:border-red-300 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg transition-all duration-150 shrink-0 cursor-pointer flex items-center gap-1.5 text-xs font-mono font-bold uppercase shadow-sm"
               title="Exit Scholar Workspace"
             >
@@ -238,7 +192,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Row 2: Navigation Toolbar */}
         <div className="px-6 py-3 bg-[#FAF8F5] border-b border-[#E5E7EB]/50 flex items-center justify-start gap-3.5 overflow-x-auto scrollbar-none">
           {[
             { id: "workspace", name: "Workspace", icon: GraduationCap },
@@ -253,7 +206,7 @@ export default function App() {
             return (
               <button
                 key={tab.id}
-                onClick={() => handleTabChange(tab.id as any)}
+                onClick={() => setActiveTab(tab.id as any)}
                 className={`px-4 py-2 text-xs font-mono font-semibold uppercase tracking-wider rounded-xl transition-all duration-200 cursor-pointer shrink-0 flex items-center gap-2 border ${
                   isActive
                     ? "bg-[#1A365D] text-white border-[#1A365D] shadow-md shadow-[#1A365D]/15"
@@ -267,7 +220,6 @@ export default function App() {
           })}
         </div>
 
-        {/* Row 3: OS Status bar */}
         <div className="px-6 py-2 bg-[#FFFFFF] flex flex-col sm:flex-row sm:items-center justify-between text-xs font-mono text-[#8C887F] gap-2">
           <div className="flex items-center gap-4 flex-wrap">
             <span className="flex items-center gap-1 text-[#1A365D]">
@@ -300,18 +252,14 @@ export default function App() {
             </div>
           </div>
           <div>
-            Active Scholar: <span className="text-[#1A365D] font-bold">{activeProfile}</span>
+            Active Scholar: <span className="text-[#1A365D] font-bold">{user}</span>
           </div>
         </div>
       </header>
 
-      {/* Main Container */}
       <main className="grow max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6 min-h-0">
-        
-        {/* Tab: Workspace */}
         {activeTab === "workspace" && (
           <>
-            {/* If Phase A (Intake), render the new OS Intake Dashboard */}
             {project.currentPhase === "A" ? (
               <ResearchIntakeWizard
                 project={project}
@@ -321,7 +269,6 @@ export default function App() {
               />
             ) : (
               <>
-                {/* Step progress sidebar rail */}
                 <div className="rounded-2xl p-4 overflow-x-auto shrink-0 scrollbar-none bg-[#FFFFFF] border border-[#E5E7EB] shadow-sm">
                   <div className="flex items-center justify-between lg:justify-around gap-4 min-w-[900px]">
                     {WORKFLOW_PHASES.map((ph, idx) => {
@@ -364,7 +311,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Phase Action Container */}
                 <div className="rounded-3xl p-5 md:p-6 shadow-sm border border-[#E5E7EB] flex-grow flex flex-col justify-between bg-[#FFFFFF]">
                   <div className="flex-grow">
                     {project.currentPhase === "B" && (
@@ -375,7 +321,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {project.currentPhase === "C" && (
                       <DataDiscoveryPanel
                         project={project}
@@ -384,7 +329,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {project.currentPhase === "D" && (
                       <JournalDiscoveryPanel
                         project={project}
@@ -393,7 +337,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {project.currentPhase === "E" && (
                       <ComplianceChecklistPanel
                         project={project}
@@ -402,7 +345,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {project.currentPhase === "F" && (
                       <ManuscriptDraftingWorkspace
                         project={project}
@@ -411,7 +353,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {project.currentPhase === "G" && (
                       <QualityControlSuite
                         project={project}
@@ -420,7 +361,6 @@ export default function App() {
                         onBack={navigateBack}
                       />
                     )}
-
                     {(project.currentPhase === "H" || project.currentPhase === "I") && (
                       <SubmissionPackagingSuite
                         project={project}
@@ -435,7 +375,6 @@ export default function App() {
           </>
         )}
 
-        {/* Tab: Knowledge Vault */}
         {activeTab === "vault" && (
           <div className="grid grid-cols-1 gap-6">
             <ThesisReader />
@@ -443,12 +382,10 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab: Research Agents */}
         {activeTab === "agents" && (
           <ActiveAgentsPanel project={project} />
         )}
 
-        {/* Tab: Publishing Hub */}
         {activeTab === "publishing" && (
           <div className="grid grid-cols-1 gap-6">
             <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
@@ -477,7 +414,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab: Citation Center */}
         {activeTab === "citation" && (
           <div className="grid grid-cols-1 gap-6">
             <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
@@ -507,7 +443,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab: Settings */}
         {activeTab === "settings" && (
           <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm space-y-6">
             <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] border-b border-[#E5E7EB] pb-3 flex items-center gap-2">
@@ -519,7 +454,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer bar */}
       <footer className="border-t border-[#E5E7EB] bg-[#FFFFFF] px-6 py-4 flex flex-col md:flex-row items-center justify-between text-xs text-[#8C887F] gap-2 font-mono shrink-0">
         <span className="text-[10px] uppercase tracking-wider">
           System Core: <span className="text-[#1A365D] font-bold">Scholar Agentic OS v1.0</span> | State: <span className="text-emerald-600 font-bold">Active</span>
@@ -532,7 +466,6 @@ export default function App() {
       {isPdfModalOpen && (
         <div className="fixed inset-0 bg-neutral-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
           <div className="w-full max-w-5xl bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh] border border-[#E5E7EB]">
-            {/* Modal Navigation Header */}
             <div className="bg-[#FAF8F5] border-b border-[#E5E7EB] px-6 py-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#1A365D]" />
@@ -547,20 +480,16 @@ export default function App() {
                 Dismiss Preview
               </button>
             </div>
-            
-            {/* PDF Render box */}
             <div className="overflow-y-auto grow bg-[#F8FAFC]">
               <ManuscriptPDFViewer project={project} />
             </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }
 
-// Subcomponent: Inline Settings Tab Content
 interface SettingsTabContentProps {
   project: PaperProject;
   updateProject: (fields: Partial<PaperProject>) => void;

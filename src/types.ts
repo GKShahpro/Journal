@@ -1,3 +1,24 @@
+export const PROFILE_STATE_PREFIX = "phd_profile_state_";
+export const PROFILES_LIST_KEY = "phd_profiles_meta";
+export const DEFAULT_STATE = (username: string): PaperProject => ({
+  id: `${username}-${Date.now()}`,
+  title: "",
+  objectives: "",
+  researchQuestions: "",
+  researchGap: "",
+  methodology: "",
+  field: "",
+  keywords: "",
+  preferredJournalScope: "",
+  articleType: "",
+  dissertationMaterials: "",
+  styleAspiration: "",
+  authorDetails: "",
+  currentPhase: "A",
+  aiSettings: { provider: "gemini" },
+  sections: {},
+});
+
 export interface DiscoveredDataSource {
   name: string;
   url: string;
