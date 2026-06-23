@@ -36,7 +36,9 @@ import {
   Loader2, 
   FileSpreadsheet, 
   Award,
-  BookOpenCheck
+  BookOpenCheck,
+  Check,
+  Lock
 } from "lucide-react";
 
 export default function AppWrapper() {
@@ -500,9 +502,27 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
   const [twilioSid, setTwilioSid] = useState(() => localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "");
   const [twilioToken, setTwilioToken] = useState(() => localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "");
   const [twilioFrom, setTwilioFrom] = useState(() => localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "");
+  const [saved, setSaved] = useState(false);
 
   const saveKey = (key: string, val: string) => {
     localStorage.setItem(key, val);
+  };
+
+  const handleSaveAll = () => {
+    saveKey("phd_google_client_id", googleId);
+    saveKey("phd_facebook_app_id", facebookId);
+    saveKey("phd_twilio_sid", twilioSid);
+    saveKey("phd_twilio_token", twilioToken);
+    saveKey("phd_twilio_from", twilioFrom);
+    
+    updateProject({
+      aiSettings: {
+        ...project.aiSettings
+      }
+    });
+
+    setSaved(true);
+    setTimeout(() => setSaved(false), 3000);
   };
 
   return (
@@ -850,6 +870,29 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
             />
           </div>
         </div>
+      </div>
+
+      {/* Save & Lock Button Section */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-[#E5E7EB]">
+        <div className="flex items-center gap-2">
+          {saved ? (
+            <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-medium font-sans animate-fade-in">
+              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              Settings saved & API configuration locked!
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#8C887F] font-sans">
+              All settings are temporarily cached; click Lock & Save to persist permanently.
+            </p>
+          )}
+        </div>
+        <button
+          onClick={handleSaveAll}
+          className="w-full sm:w-auto px-6 py-2.5 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-md hover:shadow-lg transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Lock className="w-3.5 h-3.5" />
+          Lock & Save Configuration
+        </button>
       </div>
     </div>
   );
