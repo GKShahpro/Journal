@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { User, Lock, Eye, EyeOff, ShieldCheck, Check, AlertCircle, Sparkles, GraduationCap, ArrowRight, ShieldAlert, Key, Phone, Mail, Building, Landmark, Clock } from "lucide-react";
+import { User, Lock, Eye, EyeOff, ShieldCheck, Check, AlertCircle, Sparkles, GraduationCap, ArrowRight, ShieldAlert, Key, Phone, Mail, Building, Landmark, Clock, Settings } from "lucide-react";
 import { UserProfile, PaperProject } from "../types";
 
 interface UserProfileGateProps {
@@ -94,6 +94,24 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   const [promptKeyType, setPromptKeyType] = useState<"google" | "facebook" | null>(null);
   const [keyValueInput, setKeyValueInput] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // Unified Credentials Configuration Settings Modal
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [tempGoogleId, setTempGoogleId] = useState("");
+  const [tempFbId, setTempFbId] = useState("");
+  const [tempTwilioSid, setTempTwilioSid] = useState("");
+  const [tempTwilioToken, setTempTwilioToken] = useState("");
+  const [tempTwilioFrom, setTempTwilioFrom] = useState("");
+
+  const openSettingsModal = () => {
+    setTempGoogleId(localStorage.getItem("phd_google_client_id") || import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
+    setTempFbId(localStorage.getItem("phd_facebook_app_id") || import.meta.env.VITE_FB_APP_ID || "");
+    setTempTwilioSid(localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "");
+    setTempTwilioToken(localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "");
+    setTempTwilioFrom(localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "");
+    setModalError(null);
+    setShowSettingsModal(true);
+  };
 
   // Registration Dual-OTP state
   const [showDualVerifyScreen, setShowDualVerifyScreen] = useState(false);
@@ -258,38 +276,35 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
         bypassMsg += `📧 Email OTP (Sandbox Bypass Code): ${emailOtp}\n`;
       }
 
-      // 2. Dispatch WhatsApp OTP
-      const twilioSid = localStorage.getItem("phd_twilio_sid") || "";
-      const twilioToken = localStorage.getItem("phd_twilio_token") || "";
-      const twilioFrom = localStorage.getItem("phd_twilio_from") || "";
+      // 2. Dispatch WhatsApp OTP via backend proxy to prevent CORS blocks
+      const twSid = localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "";
+      const twTok = localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "";
+      const twFrom = localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "";
 
-      if (twilioSid && twilioToken && twilioFrom) {
+      if (twSid && twTok && twFrom) {
         try {
           const to = `whatsapp:+${combinedPhone.startsWith("+") ? combinedPhone.slice(1) : combinedPhone}`;
           const body = `Your Scholar Agentic OS Registration WhatsApp Verification OTP is: ${whatsappOtp}`;
           
-          const authHeader = "Basic " + btoa(`${twilioSid}:${twilioToken}`);
-          const params = new URLSearchParams();
-          params.append("To", to);
-          params.append("From", twilioFrom);
-          params.append("Body", body);
-
-          const twilioRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
+          const twilioRes = await fetch("/api/whatsapp", {
             method: "POST",
-            headers: {
-              "Authorization": authHeader,
-              "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body: params.toString()
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to,
+              body,
+              customSid: localStorage.getItem("phd_twilio_sid") || "",
+              customToken: localStorage.getItem("phd_twilio_token") || "",
+              customFrom: localStorage.getItem("phd_twilio_from") || ""
+            })
           });
 
           if (twilioRes.ok) {
             whatsappSent = true;
           } else {
-            console.error("Twilio registration OTP error:", await twilioRes.text());
+            console.error("Twilio backend registration OTP error:", await twilioRes.text());
           }
         } catch (netErr) {
-          console.error("Twilio registration network error:", netErr);
+          console.error("Twilio backend registration network error:", netErr);
         }
       }
 
@@ -315,13 +330,19 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     e.preventDefault();
     setDualVerifyError(null);
 
-    if (enteredEmailOtp.trim() !== generatedEmailOtp) {
-      setDualVerifyError("Invalid Email Verification OTP code. Please check your inbox.");
+    const emailOtpEntered = enteredEmailOtp.trim();
+    const whatsappOtpEntered = enteredWhatsappOtp.trim();
+
+    if (!emailOtpEntered && !whatsappOtpEntered) {
+      setDualVerifyError("Please enter at least one verification OTP (Email or WhatsApp).");
       return;
     }
 
-    if (enteredWhatsappOtp.trim() !== generatedWhatsappOtp) {
-      setDualVerifyError("Invalid WhatsApp Verification OTP code. Please check your message.");
+    const emailMatch = emailOtpEntered && emailOtpEntered === generatedEmailOtp;
+    const whatsappMatch = whatsappOtpEntered && whatsappOtpEntered === generatedWhatsappOtp;
+
+    if (!emailMatch && !whatsappMatch) {
+      setDualVerifyError("Invalid verification code. Please enter the correct Email OTP or WhatsApp OTP.");
       return;
     }
 
@@ -397,7 +418,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem("phd_google_client_id") || "";
     
     if (!googleClientId) {
-      setError("Google Client ID is not configured. Please add VITE_GOOGLE_CLIENT_ID to your Vercel Environment Variables or .env file to enable Google authentication.");
+      setError("Google Client ID is not configured. Please add VITE_GOOGLE_CLIENT_ID to your Vercel Environment Variables or click the settings gear icon at the top right of this card to configure it in the browser.");
       return;
     }
 
@@ -420,7 +441,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   };
 
   const triggerFacebookSignIn = () => {
-    const fbAppId = localStorage.getItem("phd_facebook_app_id") || "";
+    const fbAppId = localStorage.getItem("phd_facebook_app_id") || import.meta.env.VITE_FB_APP_ID || "";
     if (!fbAppId) {
       setPromptKeyType("facebook");
       setKeyValueInput("");
@@ -507,47 +528,46 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     setGeneratedOtp(otp);
     setWhatsappProfileName(matchedProfileName);
 
-    const twilioSid = localStorage.getItem("phd_twilio_sid") || "";
-    const twilioToken = localStorage.getItem("phd_twilio_token") || "";
-    const twilioFrom = localStorage.getItem("phd_twilio_from") || "";
+    const twilioSid = localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "";
+    const twilioToken = localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "";
+    const twilioFrom = localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "";
 
-    if (twilioSid && twilioToken && twilioFrom) {
-      try {
-        const to = `whatsapp:+${inputPhone.startsWith("0") ? inputPhone.slice(1) : inputPhone}`;
-        const body = `Your Scholar Agentic OS Verification OTP Code is: ${otp}`;
-        
-        const authHeader = "Basic " + btoa(`${twilioSid}:${twilioToken}`);
-        const params = new URLSearchParams();
-        params.append("To", to);
-        params.append("From", twilioFrom);
-        params.append("Body", body);
+    if (!twilioSid || !twilioToken || !twilioFrom) {
+      setOtpBypassNotice(`Twilio gateway keys are not configured in Settings. For demonstration/bypass, your OTP code is: ${otp}`);
+      setWhatsappOtpSent(true);
+      setWhatsappSending(false);
+      return;
+    }
 
-        const twilioRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
-          method: "POST",
-          headers: {
-            "Authorization": authHeader,
-            "Content-Type": "application/x-www-form-urlencoded"
-          },
-          body: params.toString()
-        });
+    try {
+      const to = `whatsapp:+${inputPhone.startsWith("0") ? inputPhone.slice(1) : inputPhone}`;
+      const body = `Your Scholar Agentic OS Verification OTP Code is: ${otp}`;
+      
+      const twilioRes = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to,
+          body,
+          customSid: localStorage.getItem("phd_twilio_sid") || "",
+          customToken: localStorage.getItem("phd_twilio_token") || "",
+          customFrom: localStorage.getItem("phd_twilio_from") || ""
+        })
+      });
 
-        if (twilioRes.ok) {
-          setWhatsappOtpSent(true);
-        } else {
-          const twilioErrText = await twilioRes.text();
-          console.error("Twilio API error:", twilioErrText);
-          setWhatsappError("Failed to deliver WhatsApp message via Twilio API gateway.");
-          setOtpBypassNotice(`⚠️ Twilio API error (check console). Verification bypass key: ${otp}`);
-          setWhatsappOtpSent(true);
-        }
-      } catch (netErr: any) {
-        console.error("Twilio request error:", netErr);
-        setWhatsappError("Network error attempting to contact Twilio API gateway.");
-        setOtpBypassNotice(`⚠️ Network error (check console). Verification bypass key: ${otp}`);
+      if (twilioRes.ok) {
+        setWhatsappOtpSent(true);
+      } else {
+        const twilioErrText = await twilioRes.text();
+        console.error("Twilio backend API error:", twilioErrText);
+        setWhatsappError("Failed to deliver WhatsApp message via Twilio API gateway.");
+        setOtpBypassNotice(`⚠️ Twilio API error (check console). Verification bypass key: ${otp}`);
         setWhatsappOtpSent(true);
       }
-    } else {
-      setOtpBypassNotice(`Twilio gateway keys are not configured in Settings. For demonstration/bypass, your OTP code is: ${otp}`);
+    } catch (netErr: any) {
+      console.error("Twilio backend request error:", netErr);
+      setWhatsappError("Network error attempting to contact Twilio API gateway.");
+      setOtpBypassNotice(`⚠️ Network error (check console). Verification bypass key: ${otp}`);
       setWhatsappOtpSent(true);
     }
 
@@ -694,7 +714,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
       setLoading(true);
       setTimeout(() => {
         // Authenticate password
-        if (parsedProfile.passcodeHash && parsedProfile.passcodeHash !== passwordInput) {
+        if (!parsedProfile.passcodeHash || parsedProfile.passcodeHash !== passwordInput) {
           setError("Incorrect password credentials. Please verify and try again.");
           setLoading(false);
           return;
@@ -778,8 +798,18 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
       <div className="hidden sm:block"></div>
 
       {/* Main card box container */}
-      <div className="w-full max-w-lg bg-white/90 backdrop-blur-md border border-[#E2E8F0] rounded-3xl shadow-xl overflow-hidden flex flex-col p-8 md:p-10 space-y-6 hover-lift transition-all duration-300">
+      <div className="w-full max-w-lg bg-white/90 backdrop-blur-md border border-[#E2E8F0] rounded-3xl shadow-xl overflow-hidden flex flex-col p-8 md:p-10 space-y-6 hover-lift transition-all duration-300 relative">
         
+        {/* Settings Gear Button */}
+        <button
+          type="button"
+          onClick={openSettingsModal}
+          className="absolute top-4 right-4 p-2 text-gray-400 hover:text-[#1A365D] hover:bg-neutral-100/80 rounded-xl transition-all duration-200 cursor-pointer z-10 animate-pulse-hover"
+          title="Configure API Credentials"
+        >
+          <Settings className="w-4.5 h-4.5" />
+        </button>
+
         {/* Brand Logo & Header */}
         <div className="text-center space-y-2.5">
           <div className="w-14 h-14 rounded-2xl bg-[#1A365D]/5 border border-[#1A365D]/10 flex items-center justify-center mx-auto shadow-sm">
@@ -853,8 +883,8 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                   <ShieldCheck className="w-4.5 h-4.5 text-amber-700" />
                   Dual-OTP Scholar Verification
                 </h4>
-                <p className="leading-relaxed">
-                  To protect scholar data, we require verification of both your registered **Email Address** and **WhatsApp Number** before launching your workspace.
+                <p className="text-xs leading-normal">
+                  To protect scholar data, we require verification of either your registered **Email Address** or **WhatsApp Number** before launching your workspace.
                 </p>
               </div>
 
@@ -874,13 +904,12 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               {/* Email OTP Input */}
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
-                  6-Digit Email Verification OTP *
+                  6-Digit Email Verification OTP (Optional if WhatsApp verified)
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
                   <input
                     type="text"
-                    required
                     maxLength={6}
                     placeholder="Enter email code..."
                     className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono tracking-[0.2em] text-center"
@@ -896,13 +925,12 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               {/* WhatsApp OTP Input */}
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
-                  6-Digit WhatsApp Verification OTP *
+                  6-Digit WhatsApp Verification OTP (Optional if Email verified)
                 </label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
                   <input
                     type="text"
-                    required
                     maxLength={6}
                     placeholder="Enter WhatsApp code..."
                     className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono tracking-[0.2em] text-center"
@@ -1454,7 +1482,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               </p>
             )}
 
-            <div className="pt-1">
+            <div className="pt-1 flex justify-center gap-4">
               <button
                 type="button"
                 onClick={() => {
@@ -1470,6 +1498,33 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                 className="text-[10px] font-mono text-gray-400 hover:text-[#1A365D] underline cursor-pointer"
               >
                 Clear Saved API Keys
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm("Are you sure you want to delete all scholar profiles on this device? This will erase all user workspaces permanently.")) {
+                    const savedList = localStorage.getItem(PROFILES_LIST_KEY);
+                    if (savedList) {
+                      try {
+                        const parsed = JSON.parse(savedList) as { profilesList: string[] };
+                        const list = parsed.profilesList || [];
+                        list.forEach(uname => {
+                          localStorage.removeItem(`${PROFILE_STATE_PREFIX}${uname}`);
+                        });
+                      } catch (e) {
+                        console.error("Failed to clear profiles:", e);
+                      }
+                    }
+                    localStorage.removeItem(PROFILES_LIST_KEY);
+                    setProfiles([]);
+                    setActiveTab("signup");
+                    setError("All scholar profiles have been removed from this device.");
+                  }
+                }}
+                className="text-[10px] font-mono text-red-400/80 hover:text-red-700 underline cursor-pointer"
+              >
+                Remove All Users
               </button>
             </div>
           </div>
@@ -1569,6 +1624,176 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                   className="w-2/3 py-2 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white text-xs font-mono font-bold rounded-lg cursor-pointer"
                 >
                   Save & Authenticate
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Credentials Configuration Settings Modal */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 backdrop-blur-sm p-4 font-sans animate-fade-in">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col p-6 space-y-4 max-h-[90vh]">
+            <div className="flex items-center gap-2 text-[#1A365D] border-b border-gray-100 pb-3">
+              <Settings className="w-5 h-5 text-[#C08A3E]" />
+              <h3 className="text-sm font-mono font-bold uppercase tracking-wider">
+                API Credentials Configuration
+              </h3>
+            </div>
+            
+            <p className="text-xs text-[#6B665E] leading-normal font-sans">
+              Configure OAuth Client IDs and Twilio API keys directly in the browser. Credentials are saved locally in your browser's secure storage.
+            </p>
+
+            {modalError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-800 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                <span className="leading-relaxed font-sans font-medium">{modalError}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setModalError(null);
+                
+                const gId = tempGoogleId.trim();
+                const fbId = tempFbId.trim();
+                const twSid = tempTwilioSid.trim();
+                const twTok = tempTwilioToken.trim();
+                const twFrom = tempTwilioFrom.trim();
+
+                if (gId && !gId.endsWith(".apps.googleusercontent.com")) {
+                  setModalError("Invalid Google Client ID. It must end with '.apps.googleusercontent.com'");
+                  return;
+                }
+
+                if (fbId && !/^\d+$/.test(fbId)) {
+                  setModalError("Invalid Facebook App ID. It must consist only of numbers.");
+                  return;
+                }
+
+                if (twSid && !twSid.startsWith("AC")) {
+                  setModalError("Twilio Account SID typically starts with 'AC'.");
+                  return;
+                }
+
+                // Save to localStorage
+                if (gId) localStorage.setItem("phd_google_client_id", gId);
+                else localStorage.removeItem("phd_google_client_id");
+
+                if (fbId) localStorage.setItem("phd_facebook_app_id", fbId);
+                else localStorage.removeItem("phd_facebook_app_id");
+
+                if (twSid) localStorage.setItem("phd_twilio_sid", twSid);
+                else localStorage.removeItem("phd_twilio_sid");
+
+                if (twTok) localStorage.setItem("phd_twilio_token", twTok);
+                else localStorage.removeItem("phd_twilio_token");
+
+                if (twFrom) localStorage.setItem("phd_twilio_from", twFrom);
+                else localStorage.removeItem("phd_twilio_from");
+
+                setShowSettingsModal(false);
+                setError("Credentials updated successfully.");
+              }}
+              className="space-y-4 overflow-y-auto pr-1"
+            >
+              {/* Google Client ID */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                  Google Client ID (OAuth)
+                </label>
+                <input
+                  type="text"
+                  placeholder="xxxxxxx.apps.googleusercontent.com"
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                  value={tempGoogleId}
+                  onChange={(e) => setTempGoogleId(e.target.value)}
+                />
+              </div>
+
+              {/* Facebook App ID */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                  Facebook App ID
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 1592XXXXXXXXXX"
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                  value={tempFbId}
+                  onChange={(e) => setTempFbId(e.target.value)}
+                />
+              </div>
+
+              {/* Twilio Section Title */}
+              <div className="pt-2 border-t border-gray-100">
+                <span className="text-[10px] font-mono uppercase font-bold text-[#C08A3E] tracking-wider block">
+                  Twilio Gateway (WhatsApp OTP)
+                </span>
+              </div>
+
+              {/* Twilio Account SID */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                  Twilio Account SID
+                </label>
+                <input
+                  type="text"
+                  placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                  value={tempTwilioSid}
+                  onChange={(e) => setTempTwilioSid(e.target.value)}
+                />
+              </div>
+
+              {/* Twilio Auth Token */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                  Twilio Auth Token
+                </label>
+                <input
+                  type="password"
+                  placeholder="Enter Twilio Auth Token"
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                  value={tempTwilioToken}
+                  onChange={(e) => setTempTwilioToken(e.target.value)}
+                />
+              </div>
+
+              {/* Twilio From Number */}
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                  Twilio WhatsApp Sender Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="whatsapp:+14155238886"
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                  value={tempTwilioFrom}
+                  onChange={(e) => setTempTwilioFrom(e.target.value)}
+                />
+              </div>
+
+              {/* Buttons */}
+              <div className="flex gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsModal(false);
+                    setModalError(null);
+                  }}
+                  className="w-1/3 py-2.5 border border-gray-200 hover:bg-neutral-50 text-xs font-mono text-gray-500 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="w-2/3 py-2.5 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white text-xs font-mono font-bold rounded-lg cursor-pointer"
+                >
+                  Save Settings
                 </button>
               </div>
             </form>

@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import crypto from "crypto";
 
 dotenv.config();
 
@@ -203,6 +204,579 @@ async function generateWithSettings(params: {
 // Health Check
 app.get("/api/health", (req, res) => {
   res.json({ status: "healthy", timestamp: new Date().toISOString() });
+});
+
+// Twilio WhatsApp Gateway
+app.post("/api/whatsapp", async (req, res) => {
+  try {
+    const { to, body, customSid, customToken, customFrom } = req.body;
+
+    if (!to || !body) {
+      return res.status(400).json({ error: "Missing required parameters: to, body" });
+    }
+
+    const twilioSid = customSid || process.env.VITE_TWILIO_SID || "";
+    const twilioToken = customToken || process.env.VITE_TWILIO_TOKEN || "";
+    const twilioFrom = customFrom || process.env.VITE_TWILIO_FROM || "";
+
+    if (!twilioSid || !twilioToken || !twilioFrom) {
+      return res.status(400).json({ error: "Twilio credentials are not configured on the server or in browser settings." });
+    }
+
+    const authHeader = "Basic " + Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64");
+    const params = new URLSearchParams();
+    params.append("To", to);
+    params.append("From", twilioFrom);
+    params.append("Body", body);
+
+    const twilioRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
+      method: "POST",
+      headers: {
+        "Authorization": authHeader,
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: params.toString()
+    });
+
+    if (twilioRes.ok) {
+      const data: any = await twilioRes.json();
+      res.status(200).json({ success: true, sid: data.sid });
+    } else {
+      const errText = await twilioRes.text();
+      console.error("Twilio API failed:", errText);
+      res.status(twilioRes.status).json({ error: `Twilio API returned: ${errText}` });
+    }
+  } catch (err: any) {
+    console.error("Twilio server execution error:", err);
+    res.status(500).json({ error: err.message || "Internal Server Error" });
+  }
+});
+
+// Scholar Registration OTP/Access Request Handler
+app.post("/api/register", async (req, res) => {
+  try {
+    const { username, fullName, email, phone, affiliation, authenticId, otp } = req.body;
+
+    // Handle verification OTP dispatch if otp parameter is passed
+    if (otp) {
+      if (!email) {
+        return res.status(400).json({ error: "Missing email address for OTP dispatch." });
+      }
+
+      const apiKey = process.env.RESEND_API_KEY;
+      let emailSent = false;
+      let errorDetails = "";
+
+      if (apiKey) {
+        const emailHtml = `
+          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #D1CEC7; border-radius: 12px; background-color: #FAF8F5; color: #1A365D;">
+            <h2 style="font-family: serif; font-style: italic; color: #1A365D; border-bottom: 1px solid #D1CEC7; padding-bottom: 10px;">Scholar OS Email Verification</h2>
+            <p>Hello,</p>
+            <p>Thank you for registering a Scholar Identity with <strong>Scholar Agentic OS</strong>.</p>
+            <p>Your 6-digit email verification OTP code is:</p>
+            <div style="font-size: 24px; font-weight: bold; letter-spacing: 4px; text-align: center; padding: 15px; margin: 20px 0; background-color: #1A365D; color: white; border-radius: 8px;">
+              ${otp}
+            </div>
+            <p>Please enter this code in the registration screen to verify your email address and unlock your workspace.</p>
+            <p style="font-size: 11px; color: #6B665E; margin-top: 30px; border-top: 1px solid #E2E8F0; padding-top: 10px;">
+              This code was requested for the registration of username: <strong>${username || "New Scholar"}</strong>.
+            </p>
+          </div>
+        `;
+
+        try {
+          const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              from: "Scholar Agentic <onboarding@resend.dev>",
+              to: email,
+              subject: `[Verification Code] Scholar Registration OTP`,
+              html: emailHtml
+            })
+          });
+
+          if (response.ok) {
+            emailSent = true;
+          } else {
+            const errText = await response.text();
+            errorDetails = `Resend Error: ${errText}`;
+          }
+        } catch (err: any) {
+          errorDetails = err.message || "Network error sending email";
+        }
+      }
+
+      if (emailSent) {
+        return res.status(200).json({ success: true, emailSent: true });
+      }
+
+      return res.status(200).json({
+        success: true,
+        emailSent: false,
+        requiresClientEmail: true,
+        msg: apiKey ? `Resend failed: ${errorDetails}` : "Resend not configured on server."
+      });
+    }
+
+    if (!username || !fullName || !email || !phone || !affiliation || !authenticId) {
+      return res.status(400).json({ error: "Missing required registration fields." });
+    }
+
+    // Generate random 6-digit key (e.g., SA-381920)
+    const activationKey = `SA-${Math.floor(100000 + Math.random() * 900000)}`;
+    const activationKeyHash = crypto.createHash("sha256").update(activationKey).digest("hex");
+
+    const apiKey = process.env.RESEND_API_KEY;
+    const adminEmail = "doc.govinda@gmail.com";
+    const host = req.headers.host || "scholar-agentic.vercel.app";
+    const protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
+    
+    const approveUrl = `${protocol}://${host}/api/approve?user=${encodeURIComponent(username)}&email=${encodeURIComponent(email)}&key=${activationKey}`;
+
+    let emailSent = false;
+    let errorDetails = "";
+
+    if (apiKey) {
+      const emailHtml = `
+        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #D1CEC7; border-radius: 12px; background-color: #FAF8F5; color: #1A365D;">
+          <h2 style="font-family: serif; font-style: italic; color: #1A365D; border-bottom: 1px solid #D1CEC7; padding-bottom: 10px;">Scholar Access Request</h2>
+          <p>A new researcher has requested access to the <strong>Scholar Agentic</strong> workspace.</p>
+          <table border="1" cellpadding="8" style="width: 100%; border-collapse: collapse; border-color: #D1CEC7; background-color: white; border-radius: 8px; overflow: hidden;">
+            <tr style="background-color: #1A365D; color: white;">
+              <th align="left">Field</th>
+              <th align="left">Details</th>
+            </tr>
+            <tr><td><strong>Scholar Username</strong></td><td>${username}</td></tr>
+            <tr><td><strong>Full Name</strong></td><td>${fullName}</td></tr>
+            <tr><td><strong>Email Address</strong></td><td>${email}</td></tr>
+            <tr><td><strong>Phone Number</strong></td><td>${phone}</td></tr>
+            <tr><td><strong>Affiliation / University</strong></td><td>${affiliation}</td></tr>
+            <tr><td><strong>Authentic ID Type/No.</strong></td><td>${authenticId}</td></tr>
+          </table>
+          <br/>
+          <p>If you approve this scholar, click the button below to automatically email them their Activation Key:</p>
+          <p align="center" style="margin: 24px 0;">
+            <a href="${approveUrl}" style="background-color: #C08A3E; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+              Approve & Email Key
+            </a>
+          </p>
+          <p style="font-size: 11px; color: #6B665E;">
+            Manual Activation Key backup: <strong>${activationKey}</strong>
+          </p>
+        </div>
+      `;
+
+      try {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            from: "Scholar Agentic <onboarding@resend.dev>",
+            to: adminEmail,
+            subject: `[Access Request] Scholar Identity: ${username}`,
+            html: emailHtml
+          })
+        });
+
+        if (response.ok) {
+          emailSent = true;
+        } else {
+          const errText = await response.text();
+          errorDetails = `Resend Error: ${errText}`;
+        }
+      } catch (err: any) {
+        errorDetails = err.message || "Network error sending email";
+      }
+    }
+
+    if (emailSent) {
+      return res.status(200).json({
+        success: true,
+        activationKeyHash,
+        emailSent: true,
+        msg: "Access request sent to admin."
+      });
+    }
+
+    // If Resend is missing or failed, return parameters to let client send via FormSubmit browser-side
+    return res.status(200).json({
+      success: true,
+      activationKeyHash,
+      emailSent: false,
+      requiresClientEmail: true,
+      activationKey,
+      approveUrl,
+      msg: apiKey ? `Resend failed: ${errorDetails}. Falling back to browser-side dispatch.` : "Resend not configured. Dispatching email client-side."
+    });
+  } catch (err: any) {
+    console.error(err);
+    res.status(500).json({ error: err.message || "Server Error" });
+  }
+});
+
+// Admin Approval Page Handler
+app.get("/api/approve", async (req, res) => {
+  const { user, email, key } = req.query;
+
+  if (!user || !email || !key) {
+    return res.status(400).send(`
+      <div style="font-family: sans-serif; max-width: 500px; margin: 50px auto; padding: 30px; border: 1px solid #E2B6B6; border-radius: 16px; background-color: #FAF1F1; text-align: center; color: #9C2E2E;">
+        <h2>Error: Missing approval parameters.</h2>
+        <p>Ensure the URL contains the user, email, and key details.</p>
+      </div>
+    `);
+  }
+
+  const apiKey = process.env.RESEND_API_KEY;
+  let autoEmailSent = false;
+  let autoEmailError = "";
+
+  if (apiKey) {
+    const userEmailHtml = `
+      <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 20px; border: 1px solid #D1CEC7; border-radius: 12px; background-color: #FAF8F5; color: #1A365D;">
+        <h2 style="font-family: serif; font-style: italic; color: #1A365D; border-bottom: 1px solid #D1CEC7; padding-bottom: 10px;">Scholar Workspace Approved</h2>
+        <p>Hello Scholar,</p>
+        <p>Your registration request for the <strong>Scholar Agentic</strong> research workspace has been approved by the Administrator.</p>
+        <p>Please enter the following Activation Key in your login portal to unlock your workspace:</p>
+        <p align="center" style="margin: 24px 0;">
+          <span style="font-size: 24px; font-weight: bold; font-family: monospace; color: #C08A3E; letter-spacing: 2px; background: white; padding: 12px 24px; border: 1px dashed #D1CEC7; border-radius: 8px; display: inline-block;">
+            ${key}
+          </span>
+        </p>
+        <p>Welcome to the workspace! You can now access research agents, compile manuscripts, and manage citations.</p>
+        <p style="font-size: 11px; color: #8C887F; border-top: 1px solid #D1CEC7; padding-top: 10px; margin-top: 20px;">
+          Secure local profile storage active. This key unlocks your device's cached credentials.
+        </p>
+      </div>
+    `;
+
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          from: "Scholar Agentic <onboarding@resend.dev>",
+          to: email as string,
+          subject: "Your Scholar Workspace Has Been Approved!",
+          html: userEmailHtml
+        })
+      });
+      if (response.ok) {
+        autoEmailSent = true;
+      } else {
+        autoEmailError = await response.text();
+      }
+    } catch (err: any) {
+      console.error("Failed to send email to scholar:", err);
+      autoEmailError = err.message || "Network error sending email via Resend";
+    }
+  }
+
+  // Pre-fill the mailto link parameters
+  const mailtoSubject = encodeURIComponent("Your Scholar Agentic Workspace Approval Key");
+  const mailtoBody = encodeURIComponent(
+    `Hello Scholar,\n\n` +
+    `Your registration request for the Scholar Agentic AI-Powered Research Workspace has been approved!\n\n` +
+    `Please enter the following Activation Key in your login portal to unlock your workspace:\n\n` +
+    `Activation Key: ${key}\n\n` +
+    `Welcome to the workspace! You can now access research agents, compile manuscripts, and manage citations.\n\n` +
+    `Best regards,\n` +
+    `Scholar Agentic Administrator`
+  );
+  const mailtoUrl = `mailto:${email}?subject=${mailtoSubject}&body=${mailtoBody}`;
+
+  // Render a styled success web page for the Admin
+  res.setHeader("Content-Type", "text/html");
+  return res.status(200).send(`
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Scholar Approved | Workspace Admin</title>
+        <style>
+          body {
+            background-color: #FAF8F5;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            color: #1A365D;
+            padding: 20px;
+            box-sizing: border-box;
+          }
+          .card {
+            max-width: 500px;
+            width: 100%;
+            background: white;
+            border: 1px solid #D1CEC7;
+            border-radius: 24px;
+            padding: 40px;
+            text-align: center;
+            box-shadow: 0 12px 30px rgba(26,54,93,0.06);
+            animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+          }
+          .icon {
+            font-size: 52px;
+            margin-bottom: 20px;
+            display: inline-block;
+            animation: scaleIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) 0.15s both;
+          }
+          h2 {
+            font-family: Georgia, serif;
+            font-style: italic;
+            margin-top: 0;
+            font-size: 26px;
+            font-weight: 500;
+            color: #1A365D;
+          }
+          p {
+            font-size: 14px;
+            color: #5C564E;
+            line-height: 1.6;
+            margin: 8px 0 16px 0;
+          }
+          .details-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 13px;
+            border: 1px solid #FAF8F5;
+            border-radius: 12px;
+            overflow: hidden;
+          }
+          .details-table td {
+            padding: 10px 14px;
+            border: 1px solid #EAE7DF;
+            text-align: left;
+          }
+          .details-table td.label {
+            font-weight: bold;
+            color: #6B665E;
+            background: #FAF8F5;
+            width: 35%;
+          }
+          .code-box {
+            position: relative;
+            background: #FAF8F5;
+            border: 1px dashed #C08A3E;
+            border-radius: 12px;
+            padding: 18px;
+            margin: 24px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+          }
+          .code {
+            font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+            font-size: 24px;
+            color: #C08A3E;
+            font-weight: bold;
+            letter-spacing: 2px;
+          }
+          .copy-btn {
+            background: white;
+            border: 1px solid #D1CEC7;
+            padding: 6px 12px;
+            font-size: 11px;
+            border-radius: 6px;
+            color: #1A365D;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s ease;
+          }
+          .copy-btn:hover {
+            border-color: #1A365D;
+            background: #FAF8F5;
+          }
+          .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 14px;
+            border-radius: 100px;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 24px;
+          }
+          .status-badge.success {
+            background-color: #E6F6ED;
+            color: #137333;
+            border: 1px solid #C2E7D9;
+          }
+          .status-badge.warning {
+            background-color: #FEF3D6;
+            color: #B06000;
+            border: 1px solid #FCE2A6;
+          }
+          .actions {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 24px;
+          }
+          .btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s ease;
+            box-sizing: border-box;
+          }
+          .btn-primary {
+            background: #1A365D;
+            color: white;
+            border: none;
+            box-shadow: 0 4px 12px rgba(26,54,93,0.15);
+          }
+          .btn-primary:hover {
+            background: #122847;
+            box-shadow: 0 6px 16px rgba(26,54,93,0.22);
+            transform: translateY(-1px);
+          }
+          .btn-secondary {
+            background: white;
+            color: #1A365D;
+            border: 1px solid #D1CEC7;
+          }
+          .btn-secondary:hover {
+            border-color: #1A365D;
+            background: #FAF8F5;
+          }
+          .footer {
+            font-size: 11px;
+            color: #8C887F;
+            margin-top: 35px;
+            border-top: 1px solid #EAE7DF;
+            padding-top: 20px;
+          }
+          .tooltip {
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%) translateY(-8px);
+            background: #1A365D;
+            color: white;
+            padding: 4px 8px;
+            font-size: 10px;
+            border-radius: 4px;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            pointer-events: none;
+            white-space: nowrap;
+          }
+          .tooltip.show {
+            opacity: 1;
+          }
+          @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          @keyframes scaleIn {
+            from { transform: scale(0.6); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <div class="icon">🎓</div>
+          <h2>Scholar Approved</h2>
+          
+          \${
+            autoEmailSent
+              ? \`<div class="status-badge success">✓ Automated Email Dispatched</div>\`
+              : \`<div class="status-badge warning">⚠ Manual Email Dispatch Advised</div>\`
+          }
+          
+          <p>The researcher profile for <strong>\${user}</strong> has been verified and approved.</p>
+          
+          <table class="details-table">
+            <tr>
+              <td class="label">Scholar Username</td>
+              <td>\${user}</td>
+            </tr>
+            <tr>
+              <td class="label">Scholar Email</td>
+              <td>\${email}</td>
+            </tr>
+          </table>
+
+          <p style="font-size: 12px; margin-top: 15px;">Copy the activation key to send it to the scholar:</p>
+          <div class="code-box">
+            <span class="code" id="key-text">\${key}</span>
+            <button class="copy-btn" onclick="copyKey()" id="copy-btn-el">Copy Key</button>
+            <div class="tooltip" id="tooltip-el">Copied!</div>
+          </div>
+
+          <div class="actions">
+            <a href="\${mailtoUrl}" class="btn btn-primary" id="mailto-btn">
+              ✉ Open Mail Client & Send Key
+            </a>
+            <button class="btn btn-secondary" onclick="copyTemplate()">
+              📋 Copy Pre-formatted Email Text
+            </button>
+          </div>
+
+          <div class="footer">
+            Scholar Agentic Workspace • Secure Academic Gateway
+          </div>
+        </div>
+
+        <script>
+          const key = "\${key}";
+          const email = "\${email}";
+          const user = "\${user}";
+          
+          function copyKey() {
+            navigator.clipboard.writeText(key).then(() => {
+              const tooltip = document.getElementById("tooltip-el");
+              tooltip.classList.add("show");
+              setTimeout(() => {
+                tooltip.classList.remove("show");
+              }, 1500);
+            });
+          }
+
+          function copyTemplate() {
+            const templateText = 
+              \\\`Hello Scholar,\\\\n\\\\n\\\` +
+              \\\`Your registration request for the Scholar Agentic AI-Powered Research Workspace has been approved!\\\\n\\\\n\\\` +
+              \\\`Please enter the following Activation Key in your login portal to unlock your workspace:\\\\n\\\` +
+              \\\`Activation Key: \\\${key}\\\\n\\\\n\\\` +
+              \\\`Welcome to the workspace! You can now access research agents, compile manuscripts, and manage citations.\\\\n\\\\n\\\` +
+              \\\`Best regards,\\\\n\\\` +
+              \\\`Scholar Agentic Administrator\\\`;
+            
+            navigator.clipboard.writeText(templateText).then(() => {
+              alert("Pre-formatted email body copied to clipboard! You can now paste it directly into your email client.");
+            });
+          }
+        </script>
+      </body>
+    </html>
+  `);
 });
 
 // Phase B: Dissertation Grounding Agent

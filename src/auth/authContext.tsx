@@ -16,7 +16,7 @@ interface AuthContextProps {
   setProject: React.Dispatch<React.SetStateAction<PaperProject | null>>;
 }
 
-const AuthContext = createContext<AuthContextProps | undefined>(undefined);
+export const AuthContext = createContext<AuthContextProps | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<string | null>(null);

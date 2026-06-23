@@ -495,11 +495,11 @@ interface SettingsTabContentProps {
 }
 
 function SettingsTabContent({ project, updateProject }: SettingsTabContentProps) {
-  const [googleId, setGoogleId] = useState(() => localStorage.getItem("phd_google_client_id") || "");
-  const [facebookId, setFacebookId] = useState(() => localStorage.getItem("phd_facebook_app_id") || "");
-  const [twilioSid, setTwilioSid] = useState(() => localStorage.getItem("phd_twilio_sid") || "");
-  const [twilioToken, setTwilioToken] = useState(() => localStorage.getItem("phd_twilio_token") || "");
-  const [twilioFrom, setTwilioFrom] = useState(() => localStorage.getItem("phd_twilio_from") || "");
+  const [googleId, setGoogleId] = useState(() => localStorage.getItem("phd_google_client_id") || import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
+  const [facebookId, setFacebookId] = useState(() => localStorage.getItem("phd_facebook_app_id") || import.meta.env.VITE_FB_APP_ID || "");
+  const [twilioSid, setTwilioSid] = useState(() => localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "");
+  const [twilioToken, setTwilioToken] = useState(() => localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "");
+  const [twilioFrom, setTwilioFrom] = useState(() => localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "");
 
   const saveKey = (key: string, val: string) => {
     localStorage.setItem(key, val);
