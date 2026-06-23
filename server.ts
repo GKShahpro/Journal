@@ -206,6 +206,33 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "healthy", timestamp: new Date().toISOString() });
 });
 
+// AI Generation Proxy
+app.post("/api/generate", async (req, res) => {
+  try {
+    const { systemInstruction, prompt, temperature, responseMimeType } = req.body;
+
+    if (!prompt) {
+      return res.status(400).json({ error: "Missing required parameter: prompt" });
+    }
+
+    const ai = getGeminiClient();
+    const response = await generateContentWithRetry(ai, {
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType,
+        temperature,
+      }
+    });
+
+    res.json({ text: response.text?.trim() || "" });
+  } catch (error: any) {
+    console.error("Server proxy generation error:", error);
+    res.status(500).json({ error: error.message || "Failed to generate content" });
+  }
+});
+
 // Twilio WhatsApp Gateway
 app.post("/api/whatsapp", async (req, res) => {
   try {

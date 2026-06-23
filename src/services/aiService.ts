@@ -181,6 +181,33 @@ async function callOpenAI(params: {
   return text.trim();
 }
 
+// Helper to call local/production Server Proxy endpoint
+async function callServerProxy(params: {
+  systemInstruction: string;
+  prompt: string;
+  temperature: number;
+  responseMimeType?: string;
+}): Promise<string> {
+  const response = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: params.systemInstruction,
+      prompt: params.prompt,
+      temperature: params.temperature,
+      responseMimeType: params.responseMimeType
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "Unknown error");
+    throw new Error(`Server AI proxy failed (status ${response.status}): ${errText}`);
+  }
+
+  const data = await response.json();
+  return data.text || "";
+}
+
 // Unified client-side fetch router for AI requests with automatic failover routing
 async function generateWithSettings(params: {
   systemInstruction: string;
@@ -192,16 +219,28 @@ async function generateWithSettings(params: {
   const primaryProvider = params.aiSettings?.provider || "gemini";
   
   // Failover route order configuration
-  const providersToTry: ("gemini" | "openai" | "ollama" | "custom")[] = [primaryProvider];
+  const providersToTry: ("gemini" | "openai" | "ollama" | "custom" | "server")[] = [];
+
+  // If gemini is primary and key is missing, try server first as fallback
+  if (primaryProvider === "gemini" && !params.aiSettings?.geminiApiKey) {
+    providersToTry.push("server");
+  }
+
+  providersToTry.push(primaryProvider);
   if (primaryProvider !== "gemini") providersToTry.push("gemini");
   if (primaryProvider !== "openai") providersToTry.push("openai");
   if (primaryProvider !== "ollama") providersToTry.push("ollama");
   if (primaryProvider !== "custom") providersToTry.push("custom");
+  if (!providersToTry.includes("server")) providersToTry.push("server");
 
   let lastError: any = null;
 
   for (const provider of providersToTry) {
     try {
+      if (provider === "server") {
+        return await callServerProxy(params);
+      }
+
       if (provider === "gemini") {
         const apiKey = params.aiSettings?.geminiApiKey;
         if (!apiKey) {
