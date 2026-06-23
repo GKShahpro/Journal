@@ -187,11 +187,35 @@ async function callServerProxy(params: {
   prompt: string;
   temperature: number;
   responseMimeType?: string;
+  aiSettings?: AISettings;
 }): Promise<string> {
+  const provider = params.aiSettings?.provider || "gemini";
+  let apiKey = "";
+  let model = "";
+
+  if (provider === "gemini") {
+    apiKey = params.aiSettings?.geminiApiKey || "";
+  } else if (provider === "openai") {
+    apiKey = params.aiSettings?.openaiApiKey || "";
+    model = params.aiSettings?.openaiModel || "gpt-4o-mini";
+  } else if (provider === "claude") {
+    apiKey = params.aiSettings?.claudeApiKey || "";
+    model = params.aiSettings?.claudeModel || "claude-3-5-sonnet-20241022";
+  } else if (provider === "deepseek") {
+    apiKey = params.aiSettings?.deepseekApiKey || "";
+    model = params.aiSettings?.deepseekModel || "deepseek-chat";
+  } else if (provider === "cohere") {
+    apiKey = params.aiSettings?.cohereApiKey || "";
+    model = params.aiSettings?.cohereModel || "command-r-plus";
+  }
+
   const response = await fetch("/api/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      provider,
+      apiKey,
+      model,
       systemInstruction: params.systemInstruction,
       prompt: params.prompt,
       temperature: params.temperature,
@@ -208,7 +232,7 @@ async function callServerProxy(params: {
   return data.text || "";
 }
 
-// Unified client-side fetch router for AI requests with automatic failover routing
+// Unified client-side fetch router for AI requests
 async function generateWithSettings(params: {
   systemInstruction: string;
   prompt: string;
@@ -216,63 +240,20 @@ async function generateWithSettings(params: {
   responseMimeType?: string;
   aiSettings?: AISettings;
 }): Promise<string> {
-  const primaryProvider = params.aiSettings?.provider || "gemini";
+  const provider = params.aiSettings?.provider || "gemini";
+
+  if (provider === "ollama") {
+    const endpoint = params.aiSettings?.ollamaEndpoint || "http://localhost:11434";
+    return await callOllama(params, endpoint);
+  }
   
-  // Failover route order configuration
-  const providersToTry: ("gemini" | "openai" | "ollama" | "custom" | "server")[] = [];
-
-  // If gemini is primary and key is missing, try server first as fallback
-  if (primaryProvider === "gemini" && !params.aiSettings?.geminiApiKey) {
-    providersToTry.push("server");
+  if (provider === "custom") {
+    const endpoint = params.aiSettings?.customEndpoint || "http://localhost:1234/v1";
+    return await callCustom(params, endpoint);
   }
 
-  providersToTry.push(primaryProvider);
-  if (primaryProvider !== "gemini") providersToTry.push("gemini");
-  if (primaryProvider !== "openai") providersToTry.push("openai");
-  if (primaryProvider !== "ollama") providersToTry.push("ollama");
-  if (primaryProvider !== "custom") providersToTry.push("custom");
-  if (!providersToTry.includes("server")) providersToTry.push("server");
-
-  let lastError: any = null;
-
-  for (const provider of providersToTry) {
-    try {
-      if (provider === "server") {
-        return await callServerProxy(params);
-      }
-
-      if (provider === "gemini") {
-        const apiKey = params.aiSettings?.geminiApiKey;
-        if (!apiKey) {
-          throw new Error("Gemini API Key is not set in Settings.");
-        }
-        return await callGemini(params, apiKey);
-      }
-
-      if (provider === "openai") {
-        const apiKey = params.aiSettings?.openaiApiKey;
-        if (!apiKey) {
-          throw new Error("OpenAI API Key is not set in Settings.");
-        }
-        return await callOpenAI(params, apiKey);
-      }
-      
-      if (provider === "ollama") {
-        const endpoint = params.aiSettings?.ollamaEndpoint || "http://localhost:11434";
-        return await callOllama(params, endpoint);
-      }
-      
-      if (provider === "custom") {
-        const endpoint = params.aiSettings?.customEndpoint || "http://localhost:1234/v1";
-        return await callCustom(params, endpoint);
-      }
-    } catch (err: any) {
-      console.warn(`[Failover System] Active provider "${provider}" failed. Trying next option. Error:`, err);
-      lastError = err;
-    }
-  }
-
-  throw new Error(`All configured AI providers failed. Check your network or keys. Last error: ${lastError?.message || lastError}`);
+  // Cloud/Proxy engines are routed through the backend proxy
+  return await callServerProxy(params);
 }
 
 // -------------------------------------------------------------

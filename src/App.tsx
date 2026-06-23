@@ -53,6 +53,7 @@ function App() {
   const { user, logout, project, setProject, loginDirectly } = useAuth();
   const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">("workspace");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
+  const [showAiSetupStep, setShowAiSetupStep] = useState(false);
 
   const updateProject = (newFields: Partial<PaperProject>) => {
     if (!user || !project) return;
@@ -126,9 +127,61 @@ function App() {
     }
   };
 
+  const handleLoginSuccess = (username: string, projectState: PaperProject) => {
+    loginDirectly(username, projectState);
+    setShowAiSetupStep(true);
+  };
+
   // If no user is logged in, show the premium login gate
   if (!user) {
-    return <UserProfileGate onProfileActive={loginDirectly} />;
+    return <UserProfileGate onProfileActive={handleLoginSuccess} />;
+  }
+
+  // If user just logged in, show the AI configuration screen before entering workspace
+  if (showAiSetupStep) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] text-[#1A365D] flex items-center justify-center p-4 sm:p-6 font-sans">
+        <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col p-6 sm:p-8 space-y-6 max-h-[95vh] animate-fade-in">
+          {/* Header */}
+          <div className="text-center space-y-2 border-b border-gray-100 pb-5 shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB] flex items-center justify-center mx-auto shadow-sm">
+              <Sparkles className="w-6 h-6 text-[#1A365D]" />
+            </div>
+            <h2 className="text-2xl font-serif font-bold text-[#1A365D]">Configure AI Reasoning Engine</h2>
+            <p className="text-xs text-[#6B665E] max-w-md mx-auto">
+              Select and connect your preferred AI intelligence engine to power your doctoral research, manuscript drafting, and compliance checks.
+            </p>
+          </div>
+
+          {/* AI Settings Form Content - scrollable */}
+          <div className="grow overflow-y-auto pr-1">
+            <SettingsTabContent 
+              project={project!} 
+              updateProject={updateProject} 
+              hideIdentitySection={true}
+            />
+          </div>
+
+          {/* Action Footer */}
+          <div className="pt-5 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4 shrink-0">
+            <p className="text-[11px] text-[#8C887F] text-center sm:text-left">
+              Proceeding will launch the workspace starting directly with the Research Intake phase.
+            </p>
+            <button
+              onClick={() => {
+                // Force state to reset phase to intake (Phase A) and disable the setup screen
+                updateProject({ currentPhase: "A" });
+                setShowAiSetupStep(false);
+              }}
+              className="w-full sm:w-auto px-8 py-3 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-md hover:shadow-lg transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              Connect AI Engine & Start Intake
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Calculate Intake Progress
@@ -494,9 +547,10 @@ function App() {
 interface SettingsTabContentProps {
   project: PaperProject;
   updateProject: (fields: Partial<PaperProject>) => void;
+  hideIdentitySection?: boolean;
 }
 
-function SettingsTabContent({ project, updateProject }: SettingsTabContentProps) {
+function SettingsTabContent({ project, updateProject, hideIdentitySection = false }: SettingsTabContentProps) {
   const [googleId, setGoogleId] = useState(() => localStorage.getItem("phd_google_client_id") || import.meta.env.VITE_GOOGLE_CLIENT_ID || "");
   const [facebookId, setFacebookId] = useState(() => localStorage.getItem("phd_facebook_app_id") || import.meta.env.VITE_FB_APP_ID || "");
   const [twilioSid, setTwilioSid] = useState(() => localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "");
@@ -533,12 +587,16 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
+            { id: "server", name: "Server Proxy", desc: "Zero-Config" },
             { id: "gemini", name: "Gemini", desc: "Google" },
             { id: "openai", name: "ChatGPT", desc: "OpenAI" },
+            { id: "claude", name: "Claude", desc: "Anthropic" },
+            { id: "deepseek", name: "DeepSeek", desc: "DeepSeek Chat" },
+            { id: "cohere", name: "Cohere", desc: "Command R+" },
             { id: "ollama", name: "Ollama", desc: "Local" },
-            { id: "custom", name: "Custom", desc: "Proxy" }
+            { id: "custom", name: "Custom", desc: "Local Proxy" }
           ].map((prov) => {
-            const isSelected = project.aiSettings?.provider === prov.id;
+            const isSelected = project.aiSettings?.provider === prov.id || (!project.aiSettings?.provider && prov.id === "server");
             return (
               <button
                 key={prov.id}
@@ -559,6 +617,150 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
           })}
         </div>
       </div>
+
+      {(!project.aiSettings?.provider || project.aiSettings?.provider === "server") && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider font-mono">Scholar Server Proxy Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Using the built-in **Scholar Server Proxy** powered by Google Gemini 3.5 Flash. This option utilizes the server's cloud API credentials, meaning **no personal API Key is required**!
+            </p>
+          </div>
+        </div>
+      )}
+
+      {project.aiSettings?.provider === "claude" && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="p-4 bg-purple-50 border border-purple-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-purple-800 uppercase tracking-wider font-mono">Claude AI Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Connect to Anthropic's Claude API. Enter your Anthropic API Key (starts with `sk-ant-`). Keys are saved securely in local storage.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Anthropic API Key
+              </label>
+              <input
+                type="password"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.claudeApiKey || ""}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, claudeApiKey: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="sk-ant-..."
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Select Model
+              </label>
+              <select
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.claudeModel || "claude-3-5-sonnet-20241022"}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, claudeModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+              >
+                <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet (Recommended)</option>
+                <option value="claude-3-5-haiku-20241022">Claude 3.5 Haiku (Fast)</option>
+                <option value="claude-3-opus-20240229">Claude 3 Opus (Deep Analysis)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {project.aiSettings?.provider === "deepseek" && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-sky-800 uppercase tracking-wider font-mono">DeepSeek Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Connect to DeepSeek API. Enter your DeepSeek API Key (starts with `sk-`).
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                DeepSeek API Key
+              </label>
+              <input
+                type="password"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.deepseekApiKey || ""}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, deepseekApiKey: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="sk-..."
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Select Model
+              </label>
+              <select
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.deepseekModel || "deepseek-chat"}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, deepseekModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+              >
+                <option value="deepseek-chat">DeepSeek Chat (V3)</option>
+                <option value="deepseek-coder">DeepSeek Coder (V2)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {project.aiSettings?.provider === "cohere" && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl space-y-2">
+            <h4 className="text-xs font-bold text-teal-800 uppercase tracking-wider font-mono">Cohere Enabled</h4>
+            <p className="text-[11px] text-[#5c564e] leading-normal font-sans">
+              Connect to Cohere API. Enter your Cohere API Key.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Cohere API Key
+              </label>
+              <input
+                type="password"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.cohereApiKey || ""}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, cohereApiKey: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+                placeholder="Enter Cohere API Key..."
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider mb-1">
+                Select Model
+              </label>
+              <select
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                value={project.aiSettings?.cohereModel || "command-r-plus"}
+                onChange={(e) => {
+                  const updatedSettings = { ...project.aiSettings, cohereModel: e.target.value };
+                  updateProject({ aiSettings: updatedSettings });
+                }}
+              >
+                <option value="command-r-plus">Command R+ (Large Model)</option>
+                <option value="command-r">Command R (Medium Model)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
 
       {project.aiSettings?.provider === "gemini" && (
         <div className="space-y-4">
@@ -756,144 +958,146 @@ function SettingsTabContent({ project, updateProject }: SettingsTabContentProps)
         </div>
       )}
 
-      {/* Social Login & OTP Keys Section */}
-      <div className="border-t border-[#E5E7EB] pt-6 space-y-4">
-        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#1A365D] flex items-center gap-1.5">
-          <Key className="w-3.5 h-3.5 text-[#C08A3E]" />
-          Identity Providers & OTP Gateway Configuration
-        </h3>
-        <p className="text-[11px] text-[#6B665E] leading-normal font-sans">
-          Provide your developer API keys to enable real Google & Facebook sign-ins, and send real OTP codes via Twilio's WhatsApp Business sandbox.
-        </p>
+      {!hideIdentitySection && (
+        <div className="border-t border-[#E5E7EB] pt-6 space-y-4">
+          <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#1A365D] flex items-center gap-1.5">
+            <Key className="w-3.5 h-3.5 text-[#C08A3E]" />
+            Identity Providers & OTP Gateway Configuration
+          </h3>
+          <p className="text-[11px] text-[#6B665E] leading-normal font-sans">
+            Provide your developer API keys to enable real Google & Facebook sign-ins, and send real OTP codes via Twilio's WhatsApp Business sandbox.
+          </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Google Client ID */}
-          <div className="space-y-1">
-            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-              Google Client ID
-            </label>
-            <input
-              type="text"
-              className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
-                googleId && !googleId.trim().endsWith(".apps.googleusercontent.com")
-                  ? "border-red-400 focus:border-red-500"
-                  : "border-[#E5E7EB] focus:border-[#C08A3E]"
-              }`}
-              placeholder="e.g. xxxxxxx.apps.googleusercontent.com"
-              value={googleId}
-              onChange={(e) => {
-                setGoogleId(e.target.value);
-                saveKey("phd_google_client_id", e.target.value);
-              }}
-            />
-            {googleId && !googleId.trim().endsWith(".apps.googleusercontent.com") && (
-              <p className="text-[9px] text-red-500 mt-1 font-sans">
-                Warning: Google Client ID must end with `.apps.googleusercontent.com`
-              </p>
-            )}
-          </div>
-
-          {/* Facebook App ID */}
-          <div className="space-y-1">
-            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-              Facebook App ID
-            </label>
-            <input
-              type="text"
-              className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
-                facebookId && !/^\d+$/.test(facebookId.trim())
-                  ? "border-red-400 focus:border-red-500"
-                  : "border-[#E5E7EB] focus:border-[#C08A3E]"
-              }`}
-              placeholder="e.g. 1592XXXXXXXXXX"
-              value={facebookId}
-              onChange={(e) => {
-                setFacebookId(e.target.value);
-                saveKey("phd_facebook_app_id", e.target.value);
-              }}
-            />
-            {facebookId && !/^\d+$/.test(facebookId.trim()) && (
-              <p className="text-[9px] text-red-500 mt-1 font-sans">
-                Warning: Facebook App ID must be numeric.
-              </p>
-            )}
-          </div>
-
-          {/* Twilio SID */}
-          <div className="space-y-1">
-            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-              Twilio Account SID
-            </label>
-            <input
-              type="text"
-              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
-              placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxx"
-              value={twilioSid}
-              onChange={(e) => {
-                setTwilioSid(e.target.value);
-                saveKey("phd_twilio_sid", e.target.value);
-              }}
-            />
-          </div>
-
-          {/* Twilio Token */}
-          <div className="space-y-1">
-            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-              Twilio Auth Token
-            </label>
-            <input
-              type="password"
-              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
-              placeholder="••••••••••••••••••••••••••••••••"
-              value={twilioToken}
-              onChange={(e) => {
-                setTwilioToken(e.target.value);
-                saveKey("phd_twilio_token", e.target.value);
-              }}
-            />
-          </div>
-
-          {/* Twilio WhatsApp Number */}
-          <div className="space-y-1 md:col-span-2">
-            <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
-              Twilio WhatsApp From Number
-            </label>
-            <input
-              type="text"
-              className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
-              placeholder="whatsapp:+14155238886 (Twilio Sandbox sender)"
-              value={twilioFrom}
-              onChange={(e) => {
-                setTwilioFrom(e.target.value);
-                saveKey("phd_twilio_from", e.target.value);
-              }}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Save & Lock Button Section */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-[#E5E7EB]">
-        <div className="flex items-center gap-2">
-          {saved ? (
-            <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-medium font-sans animate-fade-in">
-              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              Settings saved & API configuration locked!
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Google Client ID */}
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+                Google Client ID
+              </label>
+              <input
+                type="text"
+                className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
+                  googleId && !googleId.trim().endsWith(".apps.googleusercontent.com")
+                    ? "border-red-400 focus:border-red-500"
+                    : "border-[#E5E7EB] focus:border-[#C08A3E]"
+                }`}
+                placeholder="e.g. xxxxxxx.apps.googleusercontent.com"
+                value={googleId}
+                onChange={(e) => {
+                  setGoogleId(e.target.value);
+                  saveKey("phd_google_client_id", e.target.value);
+                }}
+              />
+              {googleId && !googleId.trim().endsWith(".apps.googleusercontent.com") && (
+                <p className="text-[9px] text-red-500 mt-1 font-sans">
+                  Warning: Google Client ID must end with `.apps.googleusercontent.com`
+                </p>
+              )}
             </div>
-          ) : (
-            <p className="text-[11px] text-[#8C887F] font-sans">
-              All settings are temporarily cached; click Lock & Save to persist permanently.
-            </p>
-          )}
+
+            {/* Facebook App ID */}
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+                Facebook App ID
+              </label>
+              <input
+                type="text"
+                className={`w-full bg-white border rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none font-mono ${
+                  facebookId && !/^\d+$/.test(facebookId.trim())
+                    ? "border-red-400 focus:border-red-500"
+                    : "border-[#E5E7EB] focus:border-[#C08A3E]"
+                }`}
+                placeholder="e.g. 1592XXXXXXXXXX"
+                value={facebookId}
+                onChange={(e) => {
+                  setFacebookId(e.target.value);
+                  saveKey("phd_facebook_app_id", e.target.value);
+                }}
+              />
+              {facebookId && !/^\d+$/.test(facebookId.trim()) && (
+                <p className="text-[9px] text-red-500 mt-1 font-sans">
+                  Warning: Facebook App ID must be numeric.
+                </p>
+              )}
+            </div>
+
+            {/* Twilio SID */}
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+                Twilio Account SID
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxx"
+                value={twilioSid}
+                onChange={(e) => {
+                  setTwilioSid(e.target.value);
+                  saveKey("phd_twilio_sid", e.target.value);
+                }}
+              />
+            </div>
+
+            {/* Twilio Token */}
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+                Twilio Auth Token
+              </label>
+              <input
+                type="password"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                placeholder="••••••••••••••••••••••••••••••••"
+                value={twilioToken}
+                onChange={(e) => {
+                  setTwilioToken(e.target.value);
+                  saveKey("phd_twilio_token", e.target.value);
+                }}
+              />
+            </div>
+
+            {/* Twilio WhatsApp Number */}
+            <div className="space-y-1 md:col-span-2">
+              <label className="block text-[10px] font-bold font-mono text-[#8C887F] uppercase tracking-wider">
+                Twilio WhatsApp From Number
+              </label>
+              <input
+                type="text"
+                className="w-full bg-white border border-[#E5E7EB] rounded-lg px-3 py-2 text-xs text-[#1A365D] focus:outline-none focus:border-[#C08A3E] font-mono"
+                placeholder="whatsapp:+14155238886 (Twilio Sandbox sender)"
+                value={twilioFrom}
+                onChange={(e) => {
+                  setTwilioFrom(e.target.value);
+                  saveKey("phd_twilio_from", e.target.value);
+                }}
+              />
+            </div>
+          </div>
         </div>
-        <button
-          onClick={handleSaveAll}
-          className="w-full sm:w-auto px-6 py-2.5 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-md hover:shadow-lg transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <Lock className="w-3.5 h-3.5" />
-          Lock & Save Configuration
-        </button>
-      </div>
+      )}
+
+      {!hideIdentitySection && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-[#E5E7EB]">
+          <div className="flex items-center gap-2">
+            {saved ? (
+              <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-medium font-sans animate-fade-in">
+                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                Settings saved & API configuration locked!
+              </div>
+            ) : (
+              <p className="text-[11px] text-[#8C887F] font-sans">
+                All settings are temporarily cached; click Lock & Save to persist permanently.
+              </p>
+            )}
+          </div>
+          <button
+            onClick={handleSaveAll}
+            className="w-full sm:w-auto px-6 py-2.5 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-md hover:shadow-lg transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Lock & Save Configuration
+          </button>
+        </div>
+      )}
     </div>
   );
 }

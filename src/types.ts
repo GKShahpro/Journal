@@ -82,7 +82,7 @@ export interface SubmissionPack {
 }
 
 export interface AISettings {
-  provider: "gemini" | "openai" | "ollama" | "custom";
+  provider: "gemini" | "openai" | "ollama" | "custom" | "server" | "claude" | "deepseek" | "cohere";
   ollamaModel?: string;
   ollamaEndpoint?: string;
   customModel?: string;
@@ -90,6 +90,12 @@ export interface AISettings {
   geminiApiKey?: string;
   openaiApiKey?: string;
   openaiModel?: string;
+  claudeApiKey?: string;
+  claudeModel?: string;
+  deepseekApiKey?: string;
+  deepseekModel?: string;
+  cohereApiKey?: string;
+  cohereModel?: string;
 }
 
 export interface UserProfile {
