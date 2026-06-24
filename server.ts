@@ -278,7 +278,7 @@ app.post("/api/parse-file", async (req, res) => {
       text = buffer.toString("utf8");
     } else if (ext === ".pdf") {
       try {
-        const pdfParse = (await import("pdf-parse")).default;
+        const pdfParse = (await import("pdf-parse") as any).default;
         const data = await pdfParse(buffer);
         text = data.text || "";
       } catch (err: any) {
