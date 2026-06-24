@@ -198,6 +198,62 @@ async function generateWithSettings(params: {
 }
 
 // ==========================================
+// CACHING, STREAMING & PARSING HELPERS
+// ==========================================
+
+// Local request memory cache
+const requestCache = new Map<string, { timestamp: number; response: any }>();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes cache expiration
+
+function getCacheKey(body: any): string {
+  const str = JSON.stringify({
+    provider: body.provider,
+    model: body.model,
+    systemInstruction: body.systemInstruction,
+    prompt: body.prompt,
+    temperature: body.temperature,
+    responseMimeType: body.responseMimeType
+  });
+  return crypto.createHash("sha256").update(str).digest("hex");
+}
+
+const sendCachedJson = (res: any, cacheKey: string, payload: any) => {
+  requestCache.set(cacheKey, { timestamp: Date.now(), response: payload });
+  return res.json(payload);
+};
+
+// Zero-dependency printable text extractor for binary files (PDF/DOCX/XLSX)
+function extractPrintableStrings(buffer: Buffer): string {
+  let result = "";
+  let currentString = "";
+  for (let i = 0; i < buffer.length; i++) {
+    const char = buffer[i];
+    if (char >= 32 && char <= 126) {
+      currentString += String.fromCharCode(char);
+    } else if (char === 10 || char === 13) {
+      if (currentString.length >= 4) {
+        result += currentString + "\n";
+      }
+      currentString = "";
+    } else {
+      if (currentString.length >= 4) {
+        result += currentString + " ";
+      }
+      currentString = "";
+    }
+  }
+  if (currentString.length >= 4) {
+    result += currentString;
+  }
+  // Strip common binary layout tags
+  return result
+    .replace(/[a-zA-Z0-9_\-\/]+\s*<<[^>]*>>/g, "")
+    .replace(/\/Type\s*\/[a-zA-Z]+/g, "")
+    .replace(/endstream|endobj|startxref/g, "")
+    .slice(0, 100000);
+}
+
+// ==========================================
 // API ENDPOINTS
 // ==========================================
 
@@ -206,13 +262,302 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "healthy", timestamp: new Date().toISOString() });
 });
 
-// AI Generation Proxy
+// File Parser Endpoint (Accepts Base64 JSON Payload)
+app.post("/api/parse-file", async (req, res) => {
+  try {
+    const { fileName, fileType, fileContent } = req.body;
+    if (!fileName || !fileContent) {
+      return res.status(400).json({ error: "Missing required parameters: fileName, fileContent" });
+    }
+
+    const buffer = Buffer.from(fileContent, "base64");
+    let text = "";
+    const ext = path.extname(fileName).toLowerCase();
+
+    if ([".txt", ".ris", ".bib", ".csv", ".tsv", ".json", ".xml"].includes(ext)) {
+      text = buffer.toString("utf8");
+    } else if (ext === ".pdf") {
+      try {
+        const pdfParse = (await import("pdf-parse")).default;
+        const data = await pdfParse(buffer);
+        text = data.text || "";
+      } catch (err: any) {
+        console.warn("[Parser] pdf-parse failed, using strings fallback:", err.message);
+        text = extractPrintableStrings(buffer);
+      }
+    } else if (ext === ".docx") {
+      try {
+        const mammoth = await import("mammoth");
+        const data = await mammoth.extractRawText({ buffer });
+        text = data.value || "";
+      } catch (err: any) {
+        console.warn("[Parser] mammoth failed, using strings fallback:", err.message);
+        text = extractPrintableStrings(buffer);
+      }
+    } else if ([".xlsx", ".xls"].includes(ext)) {
+      try {
+        const xlsx = await import("xlsx");
+        const workbook = xlsx.read(buffer, { type: "buffer" });
+        let csvs: string[] = [];
+        workbook.SheetNames.forEach(sheetName => {
+          const sheet = workbook.Sheets[sheetName];
+          csvs.push(xlsx.utils.sheet_to_csv(sheet));
+        });
+        text = csvs.join("\n\n");
+      } catch (err: any) {
+        console.warn("[Parser] xlsx failed, using strings fallback:", err.message);
+        text = extractPrintableStrings(buffer);
+      }
+    } else {
+      text = extractPrintableStrings(buffer);
+    }
+
+    return res.json({
+      text: text.slice(0, 80000), // Protect local storage by truncating to 80k characters
+      metadata: {
+        fileName,
+        fileSize: buffer.length,
+        extension: ext,
+        charCount: text.length
+      }
+    });
+  } catch (err: any) {
+    console.error("File parser error:", err);
+    res.status(500).json({ error: err.message || "Failed to parse document" });
+  }
+});
+
+// SSE Streaming Generation Proxy
+app.post("/api/stream-generate", async (req, res) => {
+  try {
+    const { provider, apiKey, model, systemInstruction, prompt, temperature, responseMimeType } = req.body;
+    if (!prompt) {
+      return res.status(400).json({ error: "Missing required parameter: prompt" });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const aiProvider = provider || "gemini";
+
+    if (aiProvider === "gemini" || aiProvider === "server") {
+      const activeApiKey = apiKey || process.env.GEMINI_API_KEY;
+      if (!activeApiKey) {
+        res.write(`data: ${JSON.stringify({ error: "Gemini API Key is not set." })}\n\n`);
+        return res.end();
+      }
+
+      const aiClient = new GoogleGenAI({
+        apiKey: activeApiKey,
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+      });
+
+      const responseStream = await aiClient.models.generateContentStream({
+        model: model || "gemini-2.5-flash",
+        contents: prompt,
+        config: {
+          systemInstruction,
+          responseMimeType,
+          temperature
+        }
+      });
+
+      for await (const chunk of responseStream) {
+        const text = chunk.text || "";
+        res.write(`data: ${JSON.stringify({ text })}\n\n`);
+      }
+      return res.end();
+    }
+
+    if (["openai", "deepseek", "qwen"].includes(aiProvider)) {
+      if (!apiKey) {
+        res.write(`data: ${JSON.stringify({ error: `${aiProvider.toUpperCase()} API Key is required.` })}\n\n`);
+        return res.end();
+      }
+
+      let url = "https://api.openai.com/v1/chat/completions";
+      let targetModel = model || "gpt-4o-mini";
+
+      if (aiProvider === "deepseek") {
+        url = "https://api.deepseek.com/chat/completions";
+        targetModel = model || "deepseek-chat";
+      } else if (aiProvider === "qwen") {
+        url = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
+        targetModel = model || "qwen-plus";
+      }
+
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: targetModel,
+          messages: [
+            { role: "system", content: systemInstruction || "You are a helpful assistant." },
+            { role: "user", content: prompt }
+          ],
+          temperature: temperature ?? 0.5,
+          stream: true
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        res.write(`data: ${JSON.stringify({ error: `API stream failed: ${errText}` })}\n\n`);
+        return res.end();
+      }
+
+      let buffer = "";
+      for await (const chunk of response.body as any) {
+        buffer += chunk.toString("utf8");
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const cleaned = line.trim();
+          if (!cleaned || cleaned === "data: [DONE]") continue;
+          if (cleaned.startsWith("data: ")) {
+            try {
+              const json = JSON.parse(cleaned.slice(6));
+              const text = json.choices?.[0]?.delta?.content || "";
+              if (text) {
+                res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              }
+            } catch (e) {}
+          }
+        }
+      }
+      return res.end();
+    }
+
+    if (aiProvider === "claude") {
+      if (!apiKey) {
+        res.write(`data: ${JSON.stringify({ error: "Claude API Key is required." })}\n\n`);
+        return res.end();
+      }
+
+      const response = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: model || "claude-3-5-sonnet-20241022",
+          max_tokens: 4000,
+          system: systemInstruction || "You are a helpful assistant.",
+          messages: [{ role: "user", content: prompt }],
+          temperature: temperature ?? 0.5,
+          stream: true
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        res.write(`data: ${JSON.stringify({ error: `Claude stream failed: ${errText}` })}\n\n`);
+        return res.end();
+      }
+
+      let buffer = "";
+      for await (const chunk of response.body as any) {
+        buffer += chunk.toString("utf8");
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const cleaned = line.trim();
+          if (!cleaned) continue;
+          if (cleaned.startsWith("data: ")) {
+            try {
+              const json = JSON.parse(cleaned.slice(6));
+              if (json.type === "content_block_delta") {
+                const text = json.delta?.text || "";
+                if (text) {
+                  res.write(`data: ${JSON.stringify({ text })}\n\n`);
+                }
+              }
+            } catch (e) {}
+          }
+        }
+      }
+      return res.end();
+    }
+
+    if (aiProvider === "cohere") {
+      if (!apiKey) {
+        res.write(`data: ${JSON.stringify({ error: "Cohere API Key is required." })}\n\n`);
+        return res.end();
+      }
+
+      const response = await fetch("https://api.cohere.ai/v1/chat", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: model || "command-r-plus",
+          preamble: systemInstruction || "You are a helpful assistant.",
+          message: prompt,
+          temperature: temperature ?? 0.5,
+          stream: true
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        res.write(`data: ${JSON.stringify({ error: `Cohere stream failed: ${errText}` })}\n\n`);
+        return res.end();
+      }
+
+      let buffer = "";
+      for await (const chunk of response.body as any) {
+        buffer += chunk.toString("utf8");
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const cleaned = line.trim();
+          if (!cleaned) continue;
+          try {
+            const json = JSON.parse(cleaned);
+            if (json.event_type === "text-generation") {
+              const text = json.text || "";
+              if (text) {
+                res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              }
+            }
+          } catch (e) {}
+        }
+      }
+      return res.end();
+    }
+
+    res.write(`data: ${JSON.stringify({ error: `Streaming not supported for provider: ${aiProvider}` })}\n\n`);
+    return res.end();
+  } catch (err: any) {
+    console.error("Streaming endpoint error:", err);
+    res.write(`data: ${JSON.stringify({ error: err.message || "Streaming execution failed" })}\n\n`);
+    return res.end();
+  }
+});
+
+// AI Generation Proxy (With Caching Layer)
 app.post("/api/generate", async (req, res) => {
   try {
     const { provider, apiKey, model, systemInstruction, prompt, temperature, responseMimeType } = req.body;
 
     if (!prompt) {
       return res.status(400).json({ error: "Missing required parameter: prompt" });
+    }
+
+    // Caching check
+    const cacheKey = getCacheKey(req.body);
+    const cached = requestCache.get(cacheKey);
+    if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
+      console.log("[Cache Hit] Serving response from memory cache");
+      return res.json(cached.response);
     }
 
     const aiProvider = provider || "gemini";
@@ -234,7 +579,7 @@ app.post("/api/generate", async (req, res) => {
       });
 
       const response = await generateContentWithRetry(aiClient, {
-        model: model || "gemini-3.5-flash",
+        model: model || "gemini-2.5-flash",
         contents: prompt,
         config: {
           systemInstruction,
@@ -242,7 +587,7 @@ app.post("/api/generate", async (req, res) => {
           temperature,
         }
       });
-      return res.json({ text: response.text?.trim() || "" });
+      return sendCachedJson(res, cacheKey, { text: response.text?.trim() || "" });
     }
 
     // 2. OpenAI ChatGPT
@@ -275,7 +620,7 @@ app.post("/api/generate", async (req, res) => {
       }
 
       const data: any = await response.json();
-      return res.json({ text: data.choices?.[0]?.message?.content?.trim() || "" });
+      return sendCachedJson(res, cacheKey, { text: data.choices?.[0]?.message?.content?.trim() || "" });
     }
 
     // 3. Claude (Anthropic)
@@ -306,7 +651,7 @@ app.post("/api/generate", async (req, res) => {
       }
 
       const data: any = await response.json();
-      return res.json({ text: data.content?.[0]?.text?.trim() || "" });
+      return sendCachedJson(res, cacheKey, { text: data.content?.[0]?.text?.trim() || "" });
     }
 
     // 4. DeepSeek
@@ -337,7 +682,7 @@ app.post("/api/generate", async (req, res) => {
       }
 
       const data: any = await response.json();
-      return res.json({ text: data.choices?.[0]?.message?.content?.trim() || "" });
+      return sendCachedJson(res, cacheKey, { text: data.choices?.[0]?.message?.content?.trim() || "" });
     }
 
     // 5. Cohere
@@ -366,7 +711,7 @@ app.post("/api/generate", async (req, res) => {
       }
 
       const data: any = await response.json();
-      return res.json({ text: data.text?.trim() || "" });
+      return sendCachedJson(res, cacheKey, { text: data.text?.trim() || "" });
     }
 
     return res.status(400).json({ error: `Unsupported provider: ${aiProvider}` });

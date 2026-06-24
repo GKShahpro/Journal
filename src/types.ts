@@ -81,8 +81,51 @@ export interface SubmissionPack {
   responseToReviewersDraft: string;
 }
 
+// --- AI Gateway Types ---
+
+export interface HealthStatus {
+  provider: string;
+  status: 'online' | 'offline' | 'degraded' | 'unchecked';
+  latencyMs?: number;
+  lastChecked?: string;
+  availableModels?: string[];
+  error?: string;
+}
+
+export interface AIProviderInfo {
+  id: string;
+  name: string;
+  type: 'cloud' | 'local' | 'proxy';
+  icon: string;
+  description: string;
+  defaultModel: string;
+  availableModels: string[];
+  requiresApiKey: boolean;
+  pricingTier: 'free' | 'freemium' | 'paid';
+  color: string;
+}
+
+export interface AIRequest {
+  systemInstruction: string;
+  prompt: string;
+  temperature: number;
+  responseMimeType?: string;
+  taskType: string;
+  model?: string;
+}
+
+export interface AIResponse {
+  text: string;
+  provider: string;
+  model: string;
+  inputWords: number;
+  outputWords: number;
+  latencyMs: number;
+  fromFallback: boolean;
+}
+
 export interface AISettings {
-  provider: "gemini" | "openai" | "ollama" | "custom" | "server" | "claude" | "deepseek" | "cohere";
+  provider: "auto" | "server" | "gemini" | "openai" | "ollama" | "custom" | "claude" | "deepseek" | "cohere" | "qwen";
   ollamaModel?: string;
   ollamaEndpoint?: string;
   customModel?: string;
@@ -96,12 +139,48 @@ export interface AISettings {
   deepseekModel?: string;
   cohereApiKey?: string;
   cohereModel?: string;
+  qwenApiKey?: string;
+  qwenModel?: string;
+  
+  // Gateway extensions
+  providerHealth?: Record<string, HealthStatus>;
+  fallbackOrder?: string[];
+  aiReadiness?: 'validated' | 'simulated' | 'unchecked';
+}
+
+export interface ProjectVersion {
+  id: string;
+  timestamp: string;
+  phase: string;
+  data: any; // Serialized state of PaperProject
+  description: string;
+}
+
+export interface ResponseLogItem {
+  id: string;
+  timestamp: string;
+  phase: string;
+  provider: string;
+  model: string;
+  prompt: string;
+  response: string;
+}
+
+export interface WritingStyleProfile {
+  id: string;
+  name: string;
+  description: string;
+  terminology: string[];
+  sentenceComplexity: string;
+  citationStyle: string;
+  sampleText: string;
+  rawAnalysis?: any;
 }
 
 export interface UserProfile {
   username: string;
   passcodeHash?: string;
-  projectState: PaperProject;
+  projectState: PaperProject; // Primary / active project state for backward compatibility
   fullName?: string;
   email?: string;
   phone?: string;
@@ -109,6 +188,12 @@ export interface UserProfile {
   authenticId?: string;
   status?: "pending" | "approved";
   activationKeyHash?: string;
+  
+  // Multi-workspace & style personalization support
+  projects?: PaperProject[];
+  activeProjectId?: string;
+  writingProfiles?: WritingStyleProfile[];
+  activeStyleProfileId?: string;
 }
 
 export interface PaperProject {
@@ -128,6 +213,11 @@ export interface PaperProject {
   currentPhase: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I";
   aiSettings: AISettings;
   
+  // Project metadata
+  status?: "Draft" | "Submitted" | "Accepted" | "Rejected";
+  lastActivity?: string;
+  lockedSections?: string[]; // Array of section names that are locked
+  
   // Stored outputs of various phases
   groundingMap?: GroundingMap;
   dataSources?: DiscoveredDataSource[];
@@ -136,6 +226,38 @@ export interface PaperProject {
   sections: Record<string, string>; // Maps section keys e.g. "Abstract" to drafted text
   qcReport?: QCReport;
   submissionPack?: SubmissionPack;
+
+  // New Analytics & Tracking fields
+  usageLogs?: Array<{
+    timestamp: string;
+    provider: string;
+    model: string;
+    inputWords: number;
+    outputWords: number;
+    estimatedCost: number;
+    taskType: string;
+  }>;
+  costMetrics?: {
+    totalCost: number;
+    totalCalls: number;
+  };
+  modelPreferences?: {
+    grounding?: string;
+    dataDiscovery?: string;
+    journalDiscovery?: string;
+    requirements?: string;
+    drafting?: string;
+    qc?: string;
+    submissionPack?: string;
+  };
+
+  // Revisions & response logs
+  versions?: ProjectVersion[];
+  responseHistory?: ResponseLogItem[];
+  
+  // Personalized writing style settings
+  styleLearningEnabled?: boolean;
+  activeStyleProfileId?: string;
 }
 
 export const WORKFLOW_PHASES = [

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { PaperProject, WORKFLOW_PHASES } from "./types";
+import React, { useState, useEffect, useCallback } from "react";
+import { PaperProject, WORKFLOW_PHASES, PROFILE_STATE_PREFIX, DEFAULT_STATE, UserProfile } from "./types";
 import ResearchIntakeWizard from "./components/ResearchIntakeWizard";
 import GroundingMapDisplay from "./components/GroundingMapDisplay";
 import DataDiscoveryPanel from "./components/DataDiscoveryPanel";
@@ -11,10 +11,13 @@ import SubmissionPackagingSuite from "./components/SubmissionPackagingSuite";
 import ManuscriptPDFViewer from "./components/ManuscriptPDFViewer";
 import { AuthProvider, useAuth } from "./auth/authContext";
 import UserProfileGate from "./components/UserProfileGate";
+import AISetupWizard from "./components/AISetupWizard";
+import ResearchIntelligenceDashboard from "./components/ResearchIntelligenceDashboard";
 
 // New components
 import ThesisReader from "./components/ThesisReader";
 import VedicDatabase from "./components/VedicDatabase";
+import AIControlCenter from "./components/AIControlCenter";
 
 // Services
 import { draftSection } from "./services/aiService";
@@ -38,7 +41,10 @@ import {
   Award,
   BookOpenCheck,
   Check,
-  Lock
+  Lock,
+  LayoutDashboard,
+  PlusCircle,
+  ArrowLeft
 } from "lucide-react";
 
 export default function AppWrapper() {
@@ -54,14 +60,87 @@ function App() {
   const [activeTab, setActiveTab] = useState<"workspace" | "vault" | "agents" | "publishing" | "citation" | "settings">("workspace");
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [showAiSetupStep, setShowAiSetupStep] = useState(false);
+  // Multi-project management
+  const [viewMode, setViewMode] = useState<"dashboard" | "workspace">("dashboard");
+  const [allProjects, setAllProjects] = useState<PaperProject[]>([]);
+
+  // Listen for background project state updates from AI service calls
+  useEffect(() => {
+    const handleProjectUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail) {
+        setProject(customEvent.detail);
+      }
+    };
+    window.addEventListener("scholar_project_updated", handleProjectUpdated);
+    return () => {
+      window.removeEventListener("scholar_project_updated", handleProjectUpdated);
+    };
+  }, [setProject]);
+
+  // Load ALL projects belonging to this user from localStorage
+  const loadAllProjects = useCallback(() => {
+    if (!user) return;
+    const stateStr = localStorage.getItem(`${PROFILE_STATE_PREFIX}${user}`);
+    if (!stateStr) return;
+    try {
+      const profile = JSON.parse(stateStr) as UserProfile;
+      // Multi-project support: collect from projects[] array or create from projectState
+      let projects: PaperProject[] = profile.projects || [];
+      // Always ensure the current active project is included
+      if (profile.projectState && !projects.find(p => p.id === profile.projectState?.id)) {
+        projects = [profile.projectState, ...projects];
+      }
+      setAllProjects(projects.filter(Boolean));
+    } catch (e) {
+      console.error("Failed to load projects list:", e);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadAllProjects();
+  }, [loadAllProjects, project]);
+
+  // Client-side migration runner to support cost metrics, model preferences and usage logs
+  useEffect(() => {
+    if (user && project) {
+      const needsMigration = 
+        !project.usageLogs || 
+        !project.costMetrics || 
+        !project.modelPreferences ||
+        !project.aiSettings;
+        
+      if (needsMigration) {
+        console.log("[Migration Runner] Migrating schema to v2 for user:", user);
+        
+        const migratedProject = {
+          ...project,
+          aiSettings: project.aiSettings || { provider: "gemini" },
+          usageLogs: project.usageLogs || [],
+          costMetrics: project.costMetrics || { totalCost: 0, totalCalls: 0 },
+          modelPreferences: project.modelPreferences || {
+            grounding: "deepseek",
+            dataDiscovery: "gemini",
+            journalDiscovery: "gemini",
+            requirements: "gemini",
+            drafting: "qwen",
+            qc: "deepseek",
+            submissionPack: "gemini"
+          }
+        };
+        
+        updateProject(migratedProject);
+      }
+    }
+  }, [user, project]);
 
   const updateProject = (newFields: Partial<PaperProject>) => {
     if (!user || !project) return;
-    const updated = { ...project, ...newFields };
+    const updated = { ...project, ...newFields, lastActivity: new Date().toISOString() };
     setProject(updated);
     
     const savedStateStr = localStorage.getItem(`phd_profile_state_${user}`);
-    let existingProfile = {};
+    let existingProfile: any = {};
     if (savedStateStr) {
       try {
         existingProfile = JSON.parse(savedStateStr);
@@ -70,12 +149,78 @@ function App() {
       }
     }
     
+    // Update in projects array too
+    const currentProjects: PaperProject[] = existingProfile.projects || [];
+    const idx = currentProjects.findIndex((p: PaperProject) => p.id === updated.id);
+    if (idx >= 0) {
+      currentProjects[idx] = updated;
+    } else {
+      currentProjects.unshift(updated);
+    }
+
     const profileData = {
       ...existingProfile,
       username: user,
-      projectState: updated
+      projectState: updated,
+      projects: currentProjects
     };
     localStorage.setItem(`phd_profile_state_${user}`, JSON.stringify(profileData));
+  };
+
+  // Create a fresh new research project
+  const createNewProject = () => {
+    if (!user) return;
+    const newProject = {
+      ...DEFAULT_STATE(user),
+      id: `${user}-${Date.now()}`,
+      lastActivity: new Date().toISOString()
+    };
+
+    const savedStateStr = localStorage.getItem(`phd_profile_state_${user}`);
+    let existingProfile: any = {};
+    if (savedStateStr) {
+      try { existingProfile = JSON.parse(savedStateStr); } catch (_) {}
+    }
+    const currentProjects: PaperProject[] = existingProfile.projects || [];
+    // Ensure old active is persisted
+    if (project && !currentProjects.find(p => p.id === project.id)) {
+      currentProjects.unshift(project);
+    }
+    currentProjects.unshift(newProject);
+
+    const profileData = {
+      ...existingProfile,
+      username: user,
+      projectState: newProject,
+      projects: currentProjects,
+      activeProjectId: newProject.id
+    };
+    localStorage.setItem(`phd_profile_state_${user}`, JSON.stringify(profileData));
+    setProject(newProject);
+    setAllProjects(currentProjects);
+    setViewMode("workspace");
+    setActiveTab("workspace");
+  };
+
+  // Switch to a different project from the dashboard
+  const switchToProject = (projectId: string) => {
+    const found = allProjects.find(p => p.id === projectId);
+    if (!found) return;
+
+    const savedStateStr = localStorage.getItem(`phd_profile_state_${user}`);
+    let existingProfile: any = {};
+    if (savedStateStr) {
+      try { existingProfile = JSON.parse(savedStateStr); } catch (_) {}
+    }
+    const profileData = {
+      ...existingProfile,
+      projectState: found,
+      activeProjectId: projectId
+    };
+    localStorage.setItem(`phd_profile_state_${user}`, JSON.stringify(profileData));
+    setProject(found);
+    setViewMode("workspace");
+    setActiveTab("workspace");
   };
 
   const handlePhaseChange = (phase: typeof WORKFLOW_PHASES[number]["id"]) => {
@@ -139,48 +284,22 @@ function App() {
 
   // If user just logged in, show the AI configuration screen before entering workspace
   if (showAiSetupStep) {
+    const parsedState = JSON.parse(localStorage.getItem(`phd_profile_state_${user}`) || '{}');
+    const passcodeHash = parsedState.passcodeHash || '';
+    
     return (
-      <div className="min-h-screen bg-[#FAF8F5] text-[#1A365D] flex items-center justify-center p-4 sm:p-6 font-sans">
-        <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col p-6 sm:p-8 space-y-6 max-h-[95vh] animate-fade-in">
-          {/* Header */}
-          <div className="text-center space-y-2 border-b border-gray-100 pb-5 shrink-0">
-            <div className="w-12 h-12 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB] flex items-center justify-center mx-auto shadow-sm">
-              <Sparkles className="w-6 h-6 text-[#1A365D]" />
-            </div>
-            <h2 className="text-2xl font-serif font-bold text-[#1A365D]">Configure AI Reasoning Engine</h2>
-            <p className="text-xs text-[#6B665E] max-w-md mx-auto">
-              Select and connect your preferred AI intelligence engine to power your doctoral research, manuscript drafting, and compliance checks.
-            </p>
-          </div>
-
-          {/* AI Settings Form Content - scrollable */}
-          <div className="grow overflow-y-auto pr-1">
-            <SettingsTabContent 
-              project={project!} 
-              updateProject={updateProject} 
-              hideIdentitySection={true}
-            />
-          </div>
-
-          {/* Action Footer */}
-          <div className="pt-5 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4 shrink-0">
-            <p className="text-[11px] text-[#8C887F] text-center sm:text-left">
-              Proceeding will launch the workspace starting directly with the Research Intake phase.
-            </p>
-            <button
-              onClick={() => {
-                // Force state to reset phase to intake (Phase A) and disable the setup screen
-                updateProject({ currentPhase: "A" });
-                setShowAiSetupStep(false);
-              }}
-              className="w-full sm:w-auto px-8 py-3 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl shadow-md hover:shadow-lg transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              Connect AI Engine & Start Intake
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <AISetupWizard 
+        project={project} 
+        updateProject={updateProject} 
+        onComplete={(readiness) => {
+          updateProject({ 
+            currentPhase: "A", 
+            aiSettings: { ...(project.aiSettings || {}), aiReadiness: readiness } as any
+          });
+          setShowAiSetupStep(false);
+        }} 
+        passcodeHash={passcodeHash} 
+      />
     );
   }
 
@@ -220,32 +339,54 @@ function App() {
           </div>
           
           <div className="flex items-center gap-2">
+            {/* Dashboard / Workspace toggle */}
             <button
-              onClick={() => setIsPdfModalOpen(true)}
-              className="px-3.5 py-1.5 bg-[#1A365D] text-white border border-[#1A365D] hover:bg-[#122847] rounded-lg text-xs font-mono tracking-wider flex items-center gap-1.5 cursor-pointer transition-all uppercase font-semibold shadow-sm"
-              title="View complete compiled manuscript"
+              onClick={() => setViewMode(viewMode === "dashboard" ? "workspace" : "dashboard")}
+              className={`px-3.5 py-1.5 border rounded-lg text-xs font-mono tracking-wider flex items-center gap-1.5 cursor-pointer transition-all uppercase font-semibold shadow-sm ${
+                viewMode === "dashboard"
+                  ? "bg-[#1A365D] text-white border-[#1A365D]"
+                  : "bg-white text-[#1A365D] border-[#E5E7EB] hover:bg-[#F8FAFC]"
+              }`}
+              title={viewMode === "dashboard" ? "Open Active Workspace" : "Back to Dashboard"}
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Manuscript PDF</span>
+              {viewMode === "dashboard" ? (
+                <><ArrowLeft className="w-3.5 h-3.5" /><span>Workspace</span></>
+              ) : (
+                <><LayoutDashboard className="w-3.5 h-3.5" /><span>Dashboard</span></>
+              )}
             </button>
-            <button
-              onClick={resetAllProgress}
-              className="p-2 border border-[#E5E7EB] hover:bg-neutral-50 rounded-lg text-gray-500 hover:text-red-600 transition-all shrink-0 cursor-pointer"
-              title="Reset Sandbox Workspace"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {viewMode === "workspace" && (
+              <button
+                onClick={() => setIsPdfModalOpen(true)}
+                className="px-3.5 py-1.5 bg-[#1A365D] text-white border border-[#1A365D] hover:bg-[#122847] rounded-lg text-xs font-mono tracking-wider flex items-center gap-1.5 cursor-pointer transition-all uppercase font-semibold shadow-sm"
+                title="View complete compiled manuscript"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Manuscript PDF</span>
+              </button>
+            )}
+            {viewMode === "workspace" && (
+              <button
+                onClick={resetAllProgress}
+                className="p-2 border border-[#E5E7EB] hover:bg-neutral-50 rounded-lg text-gray-500 hover:text-red-600 transition-all shrink-0 cursor-pointer"
+                title="Reset Sandbox Workspace"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               onClick={logout}
               className="px-3.5 py-1.5 border border-red-200 hover:border-red-300 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg transition-all duration-150 shrink-0 cursor-pointer flex items-center gap-1.5 text-xs font-mono font-bold uppercase shadow-sm"
               title="Exit Scholar Workspace"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Exit Workspace</span>
+              <span>Exit</span>
             </button>
           </div>
         </div>
 
+        {/* Tab nav — only shown in workspace view */}
+        {viewMode === "workspace" && (
         <div className="px-6 py-3 bg-[#FAF8F5] border-b border-[#E5E7EB]/50 flex items-center justify-start gap-3.5 overflow-x-auto scrollbar-none">
           {[
             { id: "workspace", name: "Workspace", icon: GraduationCap },
@@ -273,7 +414,10 @@ function App() {
             );
           })}
         </div>
+        )}
 
+        {/* Status bar — only in workspace view */}
+        {viewMode === "workspace" && (
         <div className="px-6 py-2 bg-[#FFFFFF] flex flex-col sm:flex-row sm:items-center justify-between text-xs font-mono text-[#8C887F] gap-2">
           <div className="flex items-center gap-4 flex-wrap">
             <span className="flex items-center gap-1 text-[#1A365D]">
@@ -309,10 +453,30 @@ function App() {
             Active Scholar: <span className="text-[#1A365D] font-bold">{user}</span>
           </div>
         </div>
+        )}
       </header>
 
-      <main className="grow max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6 min-h-0">
-        {activeTab === "workspace" && (
+      <main className="grow max-w-7xl w-full mx-auto p-4 md:p-6 flex flex-col gap-6 min-h-0 relative z-0 overflow-x-hidden">
+        
+        {/* DASHBOARD VIEW */}
+        {viewMode === "dashboard" && (
+          <ResearchIntelligenceDashboard
+            project={project}
+            projects={allProjects}
+            onSelectProject={switchToProject}
+            onCreateProject={createNewProject}
+            onNavigateToPhase={(phaseId) => {
+              if (project) {
+                updateProject({ currentPhase: phaseId });
+                setViewMode("workspace");
+                setActiveTab("workspace");
+              }
+            }}
+          />
+        )}
+
+        {/* WORKSPACE VIEW */}
+        {viewMode === "workspace" && activeTab === "workspace" && (
           <>
             {project.currentPhase === "A" ? (
               <ResearchIntakeWizard
@@ -324,7 +488,7 @@ function App() {
             ) : (
               <>
                 <div className="rounded-2xl p-4 overflow-x-auto shrink-0 scrollbar-none bg-[#FFFFFF] border border-[#E5E7EB] shadow-sm">
-                  <div className="flex items-center justify-between lg:justify-around gap-4 min-w-[900px]">
+                  <div className="flex items-center justify-between lg:justify-around gap-4 min-w-[900px] pb-1">
                     {WORKFLOW_PHASES.map((ph, idx) => {
                       const isActive = project.currentPhase === ph.id;
                       const isPast = WORKFLOW_PHASES.findIndex((p) => p.id === project.currentPhase) > idx;
@@ -429,18 +593,18 @@ function App() {
           </>
         )}
 
-        {activeTab === "vault" && (
+        {viewMode === "workspace" && activeTab === "vault" && (
           <div className="grid grid-cols-1 gap-6">
             <ThesisReader />
             <VedicDatabase />
           </div>
         )}
 
-        {activeTab === "agents" && (
+        {viewMode === "workspace" && activeTab === "agents" && (
           <ActiveAgentsPanel project={project} />
         )}
 
-        {activeTab === "publishing" && (
+        {viewMode === "workspace" && activeTab === "publishing" && (
           <div className="grid grid-cols-1 gap-6">
             <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
               <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
@@ -468,7 +632,7 @@ function App() {
           </div>
         )}
 
-        {activeTab === "citation" && (
+        {viewMode === "workspace" && activeTab === "citation" && (
           <div className="grid grid-cols-1 gap-6">
             <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm">
               <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] mb-4 border-b border-[#E5E7EB] pb-2 flex items-center gap-1.5">
@@ -497,14 +661,8 @@ function App() {
           </div>
         )}
 
-        {activeTab === "settings" && (
-          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-6 shadow-sm space-y-6">
-            <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D] border-b border-[#E5E7EB] pb-3 flex items-center gap-2">
-              <Settings className="w-4 h-4 text-[#C08A3E]" />
-              AI Generation Engine Configuration
-            </h2>
-            <SettingsTabContent project={project} updateProject={updateProject} />
-          </div>
+        {viewMode === "workspace" && activeTab === "settings" && (
+          <AIControlCenter project={project} updateProject={updateProject} />
         )}
       </main>
 

@@ -428,15 +428,54 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     }
 
     try {
-      // Clean up hash to prevent looping on reload/back button
-      window.location.hash = "";
-      
-      const redirectUri = window.location.origin;
-      const scope = encodeURIComponent("profile email");
-      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${googleClientId.trim()}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${scope}`;
+      const loadGsiAndPrompt = () => {
+        const client = (window as any).google.accounts.oauth2.initTokenClient({
+          client_id: googleClientId.trim(),
+          scope: 'profile email',
+          callback: (tokenResponse: any) => {
+            if (tokenResponse && tokenResponse.access_token) {
+              setLoading(true);
+              fetch(`https://www.googleapis.com/oauth2/v3/userinfo?access_token=${tokenResponse.access_token}`)
+                .then(res => {
+                  if (!res.ok) throw new Error("Failed to fetch Google profile");
+                  return res.json();
+                })
+                .then(data => {
+                  handleSocialSignIn(data.name || data.email, data.email, "google");
+                })
+                .catch(err => {
+                  console.error("Google OAuth callback error:", err);
+                  setError("Google authentication failed. Please try again.");
+                  setLoading(false);
+                });
+            } else {
+               setError("Google authentication failed or was cancelled.");
+               setLoading(false);
+            }
+          },
+          error_callback: (err: any) => {
+            console.error("GIS Error:", err);
+            setError(`Google Sign-In failed: ${err.message || err.type || "Unknown Error"}`);
+            setLoading(false);
+          }
+        });
+        client.requestAccessToken();
+      };
+
+      if ((window as any).google?.accounts?.oauth2) {
+        loadGsiAndPrompt();
+      } else {
+        const script = document.createElement('script');
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = loadGsiAndPrompt;
+        script.onerror = () => setError("Failed to load Google Identity Services.");
+        document.body.appendChild(script);
+      }
     } catch (e: any) {
       console.error(e);
-      setError(`Google Sign-In redirection failed: ${e.message}`);
+      setError(`Google Sign-In initialization failed: ${e.message}`);
     }
   };
 

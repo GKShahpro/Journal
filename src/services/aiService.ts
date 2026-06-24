@@ -1,235 +1,93 @@
-import { PaperProject, GroundingMap, DiscoveredDataSource, RecommendJournal, ComplianceRules, QCReport, SubmissionPack, AISettings } from "../types";
+import { PaperProject, GroundingMap, DiscoveredDataSource, RecommendJournal, ComplianceRules, QCReport, SubmissionPack, AISettings, AIResponse } from "../types";
+import { decryptData } from "../utils/crypto";
+import AIGateway from "./aiGateway";
 
-// Helper to clean JSON strings returned by LLMs (stripping markdown block ticks)
-function cleanJsonString(text: string): string {
-  let cleaned = text.trim();
-  if (cleaned.startsWith("```json")) {
-    cleaned = cleaned.substring(7);
-  } else if (cleaned.startsWith("```")) {
-    cleaned = cleaned.substring(3);
-  }
-  if (cleaned.endsWith("```")) {
-    cleaned = cleaned.substring(0, cleaned.length - 3);
-  }
-  return cleaned.trim();
-}
-
-// Helper to call Gemini REST API
-async function callGemini(params: {
-  systemInstruction: string;
-  prompt: string;
-  temperature: number;
-  responseMimeType?: string;
-  aiSettings?: AISettings;
-}, apiKey: string): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+// Estimate pricing based on input/output words
+function calculateCost(provider: string, model: string, inputWords: number, outputWords: number): number {
+  const inputTokens = inputWords * 1.33;
+  const outputTokens = outputWords * 1.33;
   
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [
-        { parts: [{ text: params.prompt }] }
-      ],
-      systemInstruction: {
-        parts: [{ text: params.systemInstruction }]
-      },
-      generationConfig: {
-        temperature: params.temperature,
-        responseMimeType: params.responseMimeType
-      }
-    })
-  });
+  let inputRate = 0.075; // rate per 1M tokens
+  let outputRate = 0.30; // rate per 1M tokens
 
-  if (!response.ok) {
-    const errJson = await response.json().catch(() => ({}));
-    const errMsg = errJson.error?.message || response.statusText;
-    throw new Error(`Gemini API Error: ${errMsg}`);
-  }
-
-  const data = await response.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  return text.trim();
-}
-
-// Helper to call Ollama REST API
-async function callOllama(params: {
-  systemInstruction: string;
-  prompt: string;
-  temperature: number;
-  responseMimeType?: string;
-  aiSettings?: AISettings;
-}, endpoint: string): Promise<string> {
-  const model = params.aiSettings?.ollamaModel || "llama3";
-  let fullPrompt = params.prompt;
-  if (params.responseMimeType === "application/json") {
-    fullPrompt += "\n\nIMPORTANT: Return strictly valid JSON only. Do not wrap it in markdown code blocks like ```json or anything else. Just the raw JSON string.";
-  }
-
-  const response = await fetch(`${endpoint}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: model,
-      messages: [
-        { role: "system", content: params.systemInstruction },
-        { role: "user", content: fullPrompt }
-      ],
-      stream: false,
-      options: {
-        temperature: params.temperature
-      }
-    })
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "Unknown error");
-    throw new Error(`Ollama connection failed (status ${response.status}): ${errText}`);
-  }
-
-  const data = await response.json();
-  let text = data.message?.content || "";
-  if (params.responseMimeType === "application/json") {
-    text = cleanJsonString(text);
-  }
-  return text.trim();
-}
-
-// Helper to call Custom Local LLM REST API
-async function callCustom(params: {
-  systemInstruction: string;
-  prompt: string;
-  temperature: number;
-  responseMimeType?: string;
-  aiSettings?: AISettings;
-}, endpoint: string): Promise<string> {
-  const model = params.aiSettings?.customModel || "llama3";
-  let fullPrompt = params.prompt;
-  if (params.responseMimeType === "application/json") {
-    fullPrompt += "\n\nIMPORTANT: Return strictly valid JSON only. Do not wrap it in markdown code blocks like ```json or anything else. Just the raw JSON string.";
-  }
-
-  const cleanEndpoint = endpoint.endsWith("/") ? endpoint.slice(0, -1) : endpoint;
-  const url = `${cleanEndpoint}/chat/completions`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: model,
-      messages: [
-        { role: "system", content: params.systemInstruction },
-        { role: "user", content: fullPrompt }
-      ],
-      temperature: params.temperature
-    })
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "Unknown error");
-    throw new Error(`Custom local server connection failed (status ${response.status}): ${errText}`);
-  }
-
-  const data = await response.json();
-  let text = data.choices?.[0]?.message?.content || "";
-  if (params.responseMimeType === "application/json") {
-    text = cleanJsonString(text);
-  }
-  return text.trim();
-}
-
-// Helper to call OpenAI Chat Completions API
-async function callOpenAI(params: {
-  systemInstruction: string;
-  prompt: string;
-  temperature: number;
-  responseMimeType?: string;
-  aiSettings?: AISettings;
-}, apiKey: string): Promise<string> {
-  const model = params.aiSettings?.openaiModel || "gpt-4o-mini";
-  let fullPrompt = params.prompt;
-  if (params.responseMimeType === "application/json") {
-    fullPrompt += "\n\nIMPORTANT: Return strictly valid JSON only. Do not wrap it in markdown code blocks like ```json or anything else. Just the raw JSON string.";
-  }
-
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model: model,
-      messages: [
-        { role: "system", content: params.systemInstruction },
-        { role: "user", content: fullPrompt }
-      ],
-      temperature: params.temperature
-    })
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "Unknown error");
-    throw new Error(`OpenAI API failed (status ${response.status}): ${errText}`);
-  }
-
-  const data = await response.json();
-  let text = data.choices?.[0]?.message?.content || "";
-  if (params.responseMimeType === "application/json") {
-    text = cleanJsonString(text);
-  }
-  return text.trim();
-}
-
-// Helper to call local/production Server Proxy endpoint
-async function callServerProxy(params: {
-  systemInstruction: string;
-  prompt: string;
-  temperature: number;
-  responseMimeType?: string;
-  aiSettings?: AISettings;
-}): Promise<string> {
-  const provider = params.aiSettings?.provider || "gemini";
-  let apiKey = "";
-  let model = "";
-
-  if (provider === "gemini") {
-    apiKey = params.aiSettings?.geminiApiKey || "";
+  if (provider === "gemini" || provider === "server") {
+    inputRate = 0.075;
+    outputRate = 0.30;
   } else if (provider === "openai") {
-    apiKey = params.aiSettings?.openaiApiKey || "";
-    model = params.aiSettings?.openaiModel || "gpt-4o-mini";
+    if (model.includes("gpt-4o-mini")) {
+      inputRate = 0.15;
+      outputRate = 0.60;
+    } else {
+      inputRate = 2.50;
+      outputRate = 10.00;
+    }
   } else if (provider === "claude") {
-    apiKey = params.aiSettings?.claudeApiKey || "";
-    model = params.aiSettings?.claudeModel || "claude-3-5-sonnet-20241022";
+    inputRate = 3.00;
+    outputRate = 15.00;
   } else if (provider === "deepseek") {
-    apiKey = params.aiSettings?.deepseekApiKey || "";
-    model = params.aiSettings?.deepseekModel || "deepseek-chat";
+    inputRate = 0.14;
+    outputRate = 0.28;
+  } else if (provider === "qwen") {
+    inputRate = 0.075;
+    outputRate = 0.30;
   } else if (provider === "cohere") {
-    apiKey = params.aiSettings?.cohereApiKey || "";
-    model = params.aiSettings?.cohereModel || "command-r-plus";
+    inputRate = 2.50;
+    outputRate = 10.00;
+  } else {
+    // Local Ollama or custom models are free
+    return 0;
   }
 
-  const response = await fetch("/api/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  const cost = ((inputTokens * inputRate) + (outputTokens * outputRate)) / 1000000;
+  return Number(cost.toFixed(6));
+}
+
+// Log usage and cost metrics to the active profile's localStorage
+function logAIUsage(provider: string, model: string, inputWords: number, outputWords: number, taskType: string) {
+  if (typeof localStorage === "undefined") return;
+  const user = localStorage.getItem("phd_active_session_username");
+  if (!user) return;
+  
+  const savedStateStr = localStorage.getItem(`phd_profile_state_${user}`);
+  if (!savedStateStr) return;
+  
+  try {
+    const profile = JSON.parse(savedStateStr);
+    const project = profile.projectState;
+    if (!project) return;
+    
+    const cost = calculateCost(provider, model, inputWords, outputWords);
+    
+    const newLog = {
+      timestamp: new Date().toISOString(),
       provider,
-      apiKey,
       model,
-      systemInstruction: params.systemInstruction,
-      prompt: params.prompt,
-      temperature: params.temperature,
-      responseMimeType: params.responseMimeType
-    })
-  });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "Unknown error");
-    throw new Error(`Server AI proxy failed (status ${response.status}): ${errText}`);
+      inputWords,
+      outputWords,
+      estimatedCost: cost,
+      taskType
+    };
+    
+    const usageLogs = project.usageLogs || [];
+    usageLogs.push(newLog);
+    
+    const costMetrics = project.costMetrics || { totalCost: 0, totalCalls: 0 };
+    costMetrics.totalCost = Number((costMetrics.totalCost + cost).toFixed(6));
+    costMetrics.totalCalls += 1;
+    
+    project.usageLogs = usageLogs;
+    project.costMetrics = costMetrics;
+    profile.projectState = project;
+    
+    localStorage.setItem(`phd_profile_state_${user}`, JSON.stringify(profile));
+    
+    // Dispatch a custom event to notify React components to update project state
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("scholar_project_updated", { detail: project }));
+    }
+  } catch (e) {
+    console.error("Failed to log AI usage:", e);
   }
-
-  const data = await response.json();
-  return data.text || "";
 }
 
 // Unified client-side fetch router for AI requests
@@ -239,21 +97,111 @@ async function generateWithSettings(params: {
   temperature: number;
   responseMimeType?: string;
   aiSettings?: AISettings;
+  taskType?: string;
 }): Promise<string> {
-  const provider = params.aiSettings?.provider || "gemini";
+  const taskType = params.taskType || "general";
+  const settings = params.aiSettings || { provider: "auto" } as AISettings;
 
-  if (provider === "ollama") {
-    const endpoint = params.aiSettings?.ollamaEndpoint || "http://localhost:11434";
-    return await callOllama(params, endpoint);
-  }
-  
-  if (provider === "custom") {
-    const endpoint = params.aiSettings?.customEndpoint || "http://localhost:1234/v1";
-    return await callCustom(params, endpoint);
+  const response = await AIGateway.generate({
+    systemInstruction: params.systemInstruction,
+    prompt: params.prompt,
+    temperature: params.temperature,
+    responseMimeType: params.responseMimeType,
+    taskType
+  }, settings);
+
+  logAIUsage(response.provider, response.model || "unknown", response.inputWords, response.outputWords, taskType);
+
+  return response.text;
+}
+
+// -------------------------------------------------------------
+// ROBUST JSON EXTRACTION UTILITY
+// Handles cases where AI returns plain text, markdown fences,
+// or prose preamble before/after the actual JSON object.
+// -------------------------------------------------------------
+function safeParseJSON<T>(rawText: string): T {
+  if (!rawText || rawText.trim() === "") {
+    throw new Error("AI returned an empty response.");
   }
 
-  // Cloud/Proxy engines are routed through the backend proxy
-  return await callServerProxy(params);
+  let text = rawText.trim();
+
+  // 1. Strip markdown code fences: ```json ... ``` or ``` ... ```
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+  }
+
+  // 2. Try parsing directly if it's already clean JSON
+  try {
+    return JSON.parse(text) as T;
+  } catch (_) {
+    // Continue to extraction strategies below
+  }
+
+  // 3. Extract the FIRST complete JSON object or array from the text
+  // Find the outermost { } or [ ] block
+  const objStart = text.indexOf("{");
+  const arrStart = text.indexOf("[");
+
+  let start = -1;
+  let endChar = "";
+  let startChar = "";
+
+  if (objStart === -1 && arrStart === -1) {
+    throw new Error(`AI response does not contain JSON. Response started with: "${rawText.substring(0, 80)}"`);
+  } else if (objStart === -1) {
+    start = arrStart;
+    startChar = "[";
+    endChar = "]";
+  } else if (arrStart === -1) {
+    start = objStart;
+    startChar = "{";
+    endChar = "}";
+  } else {
+    // Use whichever comes first
+    if (objStart < arrStart) {
+      start = objStart;
+      startChar = "{";
+      endChar = "}";
+    } else {
+      start = arrStart;
+      startChar = "[";
+      endChar = "]";
+    }
+  }
+
+  // Walk through text to find matching close bracket
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  let end = -1;
+
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (escape) { escape = false; continue; }
+    if (ch === "\\" && inString) { escape = true; continue; }
+    if (ch === '"' && !escape) { inString = !inString; continue; }
+    if (inString) continue;
+    if (ch === startChar) depth++;
+    if (ch === endChar) {
+      depth--;
+      if (depth === 0) { end = i; break; }
+    }
+  }
+
+  if (end === -1) {
+    throw new Error(`AI response JSON is malformed or incomplete. Started with: "${rawText.substring(0, 80)}"`);
+  }
+
+  const extracted = text.substring(start, end + 1);
+
+  try {
+    return JSON.parse(extracted) as T;
+  } catch (parseErr) {
+    throw new Error(`AI response could not be parsed as JSON. Content: "${extracted.substring(0, 120)}"`);
+  }
 }
 
 // -------------------------------------------------------------
@@ -296,10 +244,11 @@ Generate a comprehensive "Dissertation Grounding Map" in JSON format. Ensure all
     prompt,
     temperature: 0.2,
     responseMimeType: "application/json",
-    aiSettings: project.aiSettings
+    aiSettings: project.aiSettings,
+    taskType: "grounding"
   });
 
-  return JSON.parse(responseText) as GroundingMap;
+  return safeParseJSON<GroundingMap>(responseText);
 }
 
 // Phase C: Research Data Discovery
@@ -335,10 +284,11 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.3,
     responseMimeType: "application/json",
-    aiSettings: project.aiSettings
+    aiSettings: project.aiSettings,
+    taskType: "data-discovery"
   });
 
-  return JSON.parse(responseText) as { sources: DiscoveredDataSource[] };
+  return safeParseJSON<{ sources: DiscoveredDataSource[] }>(responseText);
 }
 
 // Phase D: Journal Discovery
@@ -376,10 +326,11 @@ Generate a shortlist of exactly 3 to 4 reputable journals. Return strictly valid
     prompt,
     temperature: 0.3,
     responseMimeType: "application/json",
-    aiSettings: project.aiSettings
+    aiSettings: project.aiSettings,
+    taskType: "journal-match"
   });
 
-  return JSON.parse(responseText) as { journals: RecommendJournal[] };
+  return safeParseJSON<{ journals: RecommendJournal[] }>(responseText);
 }
 
 // Phase E: Journal Requirements Compliance Setup
@@ -411,10 +362,11 @@ Produce a high-fidelity checklists and internal compliance guidelines in JSON fo
     prompt,
     temperature: 0.2,
     responseMimeType: "application/json",
-    aiSettings
+    aiSettings,
+    taskType: "requirements"
   });
 
-  return JSON.parse(responseText) as ComplianceRules;
+  return safeParseJSON<ComplianceRules>(responseText);
 }
 
 // Phase F: Manuscript Section Co-Drafting Agent
@@ -484,10 +436,119 @@ Write the draft section in full, ready-to-publish academic prose. Do not leave p
     systemInstruction,
     prompt,
     temperature: 0.4,
-    aiSettings: projectState.aiSettings
+    aiSettings: projectState.aiSettings,
+    taskType: "drafting"
   });
 
   return { draftText: responseText };
+}
+
+// Phase F: Manuscript Section Co-Drafting Streaming Agent
+export async function draftSectionStream(params: {
+  projectState: PaperProject;
+  sectionName: string;
+  sectionOutline: string;
+  userStyleSample: string;
+  includeScriptures: boolean;
+  draftInstruction: string;
+  onToken: (token: string) => void;
+}): Promise<AIResponse> {
+  const { projectState, sectionName, sectionOutline, userStyleSample, includeScriptures, draftInstruction, onToken } = params;
+
+  const groundingInfo = projectState.groundingMap ? `
+--- Dissertation Anchors & Key Constructs ---
+Conceptual Framework: ${projectState.groundingMap.conceptualFramework}
+Key Constructs: ${JSON.stringify(projectState.groundingMap.keyConstructs)}
+Reusable Arguments: ${JSON.stringify(projectState.groundingMap.reusableArguments)}
+Consistent Terminology: ${JSON.stringify(projectState.groundingMap.consistentTerminology)}
+` : "";
+
+  const userStyleContext = userStyleSample ? `
+--- User Style Reference ---
+Mimic the vocabulary density, scholarly pacing, and tone of this text:
+"${userStyleSample}"
+` : "";
+
+  // Incorporate writing profile if active
+  let styleProfileContext = "";
+  if (projectState.styleLearningEnabled && projectState.activeStyleProfileId) {
+    try {
+      const activeUser = localStorage.getItem("phd_active_session_username");
+      if (activeUser) {
+        const stateStr = localStorage.getItem(`phd_profile_state_${activeUser}`);
+        if (stateStr) {
+          const parsed = JSON.parse(stateStr);
+          const profile = (parsed.writingProfiles || []).find((p: any) => p.id === projectState.activeStyleProfileId);
+          if (profile) {
+            styleProfileContext = `
+--- Learned Author Style Profile ---
+Preferred Terminology: ${JSON.stringify(profile.terminology)}
+Sentence Complexity: ${profile.sentenceComplexity}
+Citation Format style: ${profile.citationStyle}
+`;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to load active style profile in aiService:", e);
+    }
+  }
+
+  // Include locked sections for continuity context (Priority 7)
+  let continuityContext = "";
+  if (projectState.sections && projectState.lockedSections && projectState.lockedSections.length > 0) {
+    continuityContext = "\n--- Previously Drafted and Locked Sections (for Flow & Continuity) ---\n";
+    projectState.lockedSections.forEach(sec => {
+      const content = projectState.sections[sec];
+      if (content) {
+        continuityContext += `\n[Section: ${sec}]\n${content.slice(0, 3000)}\n`; // Pass first 3k chars of context
+      }
+    });
+    continuityContext += "\n--- End of Locked Sections Context ---\n";
+  }
+
+  const scriptureInstruction = includeScriptures ? `
+--- Philosophical & Scriptural Support Mandate ---
+All generated or refined sections MUST include supporting Sanskrit verses (in Roman transliteration or neat English synthesis) and citations from authentic, genuine Hindu scriptures such as the Vedas, major Upanishads, Bhagavad Gita, and statecraft treatises (Kautilya's Arthashastra).
+Every scripture support MUST use authentic sources and specify genuine verses and citations (e.g., Isavasya Upanishad, Verse 1).
+` : "Do not inject any verses or scriptures into this output.";
+
+  const systemInstruction = `You are an elite, human-sounding Academic Writing Agent. 
+Your tone is sophisticated, precise, deeply analytical, and fluid. You write without robotic filler phrases.
+Ensure you maintain extreme conceptual continuity with the underlying doctoral dissertation of Dr. Govinda Kumar Shah (PhD in International Relations and Diplomacy, Tribhuvan University, Nepal) and cite his thesis (e.g. "Shah, 2018" or "Shah, PhD thesis") substantially in all drafts.`;
+
+  const prompt = `Draft or refine the "${sectionName}" section of our manuscript.
+
+Title: ${projectState.title}
+Objectives: ${projectState.objectives}
+Research Questions: ${projectState.researchQuestions}
+Methodology: ${projectState.methodology}
+Target Journal: ${projectState.targetJournal?.name || "Academic Journal"}
+
+${groundingInfo}
+${userStyleContext}
+${styleProfileContext}
+${continuityContext}
+${scriptureInstruction}
+
+Outline/Subsections:
+${sectionOutline || "Standard flow for " + sectionName}
+
+Custom Guidance:
+${draftInstruction || "Write/complete the subsection with scholarly density."}
+
+Write the draft section in full academic prose.`;
+
+  const response = await AIGateway.generateStream({
+    systemInstruction,
+    prompt,
+    temperature: 0.4,
+    taskType: "drafting"
+  }, projectState.aiSettings || { provider: "auto" }, onToken);
+
+  logAIUsage(response.provider, response.model || "unknown", response.inputWords, response.outputWords, "drafting");
+
+  return response;
 }
 
 // Phase G: Quality Control (QC) Agent
@@ -536,10 +597,11 @@ Compile a comprehensive evaluation in JSON. Return strictly valid JSON with form
     prompt,
     temperature: 0.2,
     responseMimeType: "application/json",
-    aiSettings: projectState.aiSettings
+    aiSettings: projectState.aiSettings,
+    taskType: "qc"
   });
 
-  return JSON.parse(responseText) as QCReport;
+  return safeParseJSON<QCReport>(responseText);
 }
 
 // Phase H: Compilation & Submission Pack Generator (Cover Letter)
@@ -572,10 +634,11 @@ Generate a comprehensive "Submission Package" in JSON. Return strictly valid JSO
     prompt,
     temperature: 0.3,
     responseMimeType: "application/json",
-    aiSettings: projectState.aiSettings
+    aiSettings: projectState.aiSettings,
+    taskType: "submission-pack"
   });
 
-  return JSON.parse(responseText) as SubmissionPack;
+  return safeParseJSON<SubmissionPack>(responseText);
 }
 
 // AI Service: Suggest Academic Fields based on research title
@@ -602,10 +665,11 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.3,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "fields-suggest"
   });
 
-  return JSON.parse(responseText) as { fields: { name: string; rationale: string }[] };
+  return safeParseJSON<{ fields: { name: string; rationale: string }[] }>(responseText);
 }
 
 // AI Service: Suggest a novel research topic/title based on keywords
@@ -628,9 +692,10 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.7,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "topic-suggest"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ topic: string; objectives: string; field: string }>(responseText);
 }
 
 // AI Service: Improve/refine a draft research title
@@ -651,9 +716,10 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.5,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "title-improve"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ title: string; rationale: string }>(responseText);
 }
 
 // AI Service: Generate alternative variations of a title
@@ -677,9 +743,10 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.7,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "title-improve"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ variations: string[] }>(responseText);
 }
 
 // AI Service: Suggest objectives for a title
@@ -703,9 +770,10 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.5,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "drafting"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ objectives: string[] }>(responseText);
 }
 
 // AI Service: Recommend methodology based on title and objectives
@@ -728,9 +796,10 @@ Evaluate your selection and return strictly valid JSON in this format:
     prompt,
     temperature: 0.5,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "methodology"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ methodology: string; confidence: string; rationale: string }>(responseText);
 }
 
 // AI Service: Check Research Questions quality and relevance
@@ -755,9 +824,10 @@ Return strictly valid JSON in this format:
     prompt,
     temperature: 0.4,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "rq-check"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ relevance: number; novelty: number; publishability: number; feedback: string }>(responseText);
 }
 
 // AI Service: Suggest complete research blueprint based on a title
@@ -791,8 +861,9 @@ Provide a high-quality academic response. Return strictly valid JSON in the foll
     prompt,
     temperature: 0.6,
     responseMimeType: "application/json",
-    aiSettings: params.aiSettings
+    aiSettings: params.aiSettings,
+    taskType: "blueprint"
   });
-  return JSON.parse(responseText);
+  return safeParseJSON<{ objectives: string; researchQuestions: string; methodology: string; field: string; keywords: string; researchGap: string; articleType: string; }>(responseText);
 }
 
