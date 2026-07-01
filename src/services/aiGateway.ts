@@ -617,28 +617,54 @@ const CustomAdapter: AIProviderAdapter = {
 // ─────────────────────────────────────────────────────────
 
 async function callServerProxy(request: AIRequest, provider: string, apiKey: string, settings: AISettings): Promise<string> {
-  const response = await fetch("/api/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      provider,
-      apiKey: apiKey || "",
-      model: request.model || "",
-      systemInstruction: request.systemInstruction,
-      prompt: request.prompt,
-      temperature: request.temperature,
-      responseMimeType: request.responseMimeType,
-      taskType: request.taskType
-    })
-  });
+  const maxRetries = 3;
+  let attempt = 0;
+  let delay = 1000;
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "Unknown error");
-    throw new Error(`Server AI proxy failed (status ${response.status}): ${errText}`);
+  while (attempt <= maxRetries) {
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          apiKey: apiKey || "",
+          model: request.model || "",
+          systemInstruction: request.systemInstruction,
+          prompt: request.prompt,
+          temperature: request.temperature,
+          responseMimeType: request.responseMimeType,
+          taskType: request.taskType,
+          username: localStorage.getItem("phd_active_session_username") || ""
+        })
+      });
+
+      if (!response.ok) {
+        if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+          attempt++;
+          console.warn(`[Client Proxy API] Attempt ${attempt} failed with status ${response.status}. Retrying in ${delay}ms...`);
+          await new Promise(r => setTimeout(r, delay));
+          delay *= 2;
+          continue;
+        }
+        const errText = await response.text().catch(() => "Unknown error");
+        throw new Error(`Server AI proxy failed (status ${response.status}): ${errText}`);
+      }
+
+      const data = await response.json();
+      return data.text || "";
+    } catch (error: any) {
+      if (attempt < maxRetries) {
+        attempt++;
+        console.warn(`[Client Proxy API] Attempt ${attempt} net error: ${error.message}. Retrying in ${delay}ms...`);
+        await new Promise(r => setTimeout(r, delay));
+        delay *= 2;
+        continue;
+      }
+      throw error;
+    }
   }
-
-  const data = await response.json();
-  return data.text || "";
+  throw new Error("Maximum retry attempts reached.");
 }
 
 export async function callServerProxyStream(
@@ -746,7 +772,8 @@ export async function callServerProxyStream(
       prompt: request.prompt,
       temperature: request.temperature,
       responseMimeType: request.responseMimeType,
-      taskType: request.taskType
+      taskType: request.taskType,
+      username: localStorage.getItem("phd_active_session_username") || ""
     })
   });
 

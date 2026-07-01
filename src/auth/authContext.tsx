@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { UserProfile, PaperProject, PROFILE_STATE_PREFIX, PROFILES_LIST_KEY, DEFAULT_STATE } from '../types';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { UserProfile, PaperProject, PROFILE_STATE_PREFIX, PROFILES_LIST_KEY, DEFAULT_STATE, OnboardingStep } from '../types';
 
 interface AuthContextProps {
   user: string | null;
   project: PaperProject | null;
   loading: boolean;
+  onboardingStep: OnboardingStep;
+  setOnboardingStep: (step: OnboardingStep) => void;
   login: (username: string, password: string) => Promise<void>;
   loginDirectly: (username: string, project: PaperProject) => void;
   logout: () => void;
@@ -22,6 +24,39 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<string | null>(null);
   const [project, setProject] = useState<PaperProject | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [onboardingStep, setOnboardingStepState] = useState<OnboardingStep>("login");
+
+  // Persist onboardingStep to localStorage whenever it changes
+  const setOnboardingStep = useCallback((step: OnboardingStep) => {
+    setOnboardingStepState(step);
+    // Persist into the user's profile if a user is active
+    const currentUser = user || localStorage.getItem('phd_active_session_username');
+    if (currentUser) {
+      try {
+        const key = `${PROFILE_STATE_PREFIX}${currentUser}`;
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const profile = JSON.parse(raw);
+          profile.onboardingStep = step;
+          localStorage.setItem(key, JSON.stringify(profile));
+        }
+      } catch (e) {
+        console.error('[OnboardingWizard] Failed to persist onboardingStep:', e);
+      }
+    }
+  }, [user]);
+
+  // Resolve the onboarding step for a loaded profile (migration for existing users)
+  const resolveOnboardingStep = (profile: UserProfile): OnboardingStep => {
+    // If explicitly stored, use it
+    if (profile.onboardingStep) return profile.onboardingStep;
+    // Migration: existing users who already have AI settings and projects → skip to workshop
+    if (profile.projectState?.aiSettings && profile.status === 'approved') {
+      return "workshop";
+    }
+    // Otherwise start at ai-setup (login just completed)
+    return "ai-setup";
+  };
 
   // Initialize from localStorage if available
   useEffect(() => {
@@ -33,6 +68,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const profile = JSON.parse(stateStr) as UserProfile;
           setUser(storedUser);
           setProject(profile.projectState);
+          setOnboardingStepState(resolveOnboardingStep(profile));
         } catch (e) {
           console.error('Failed to parse stored profile', e);
         }
@@ -50,6 +86,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (profile.status === 'pending') throw new Error('Profile pending activation');
     setUser(username);
     setProject(profile.projectState);
+    
+    // Always start at ai-setup after login
+    setOnboardingStepState("ai-setup");
+    profile.onboardingStep = "ai-setup";
+    localStorage.setItem(key, JSON.stringify(profile));
+    
     localStorage.setItem('phd_active_session_username', username);
     setLoading(false);
   };
@@ -57,6 +99,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const logout = () => {
     setUser(null);
     setProject(null);
+    setOnboardingStepState("login");
     localStorage.removeItem('phd_active_session_username');
   };
 
@@ -74,7 +117,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       affiliation: partial.affiliation || '',
       authenticId: partial.authenticId || '',
       status: 'pending',
-      activationKeyHash: ''
+      activationKeyHash: '',
+      onboardingStep: 'ai-setup'
     } as UserProfile;
     localStorage.setItem(key, JSON.stringify(pending));
     const listStr = localStorage.getItem(PROFILES_LIST_KEY);
@@ -105,7 +149,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const savedStateStr = localStorage.getItem(stateKey);
     let targetProjectState: PaperProject;
     if (savedStateStr) {
-      try { targetProjectState = JSON.parse(savedStateStr).projectState; }
+      try {
+        const profile = JSON.parse(savedStateStr) as UserProfile;
+        targetProjectState = profile.projectState;
+        
+        // Force Step to 'ai-setup'
+        profile.onboardingStep = "ai-setup";
+        localStorage.setItem(stateKey, JSON.stringify(profile));
+      }
       catch { targetProjectState = DEFAULT_STATE(username); }
     } else {
       targetProjectState = DEFAULT_STATE(username);
@@ -116,7 +167,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         projectState: targetProjectState,
         fullName: username,
         email,
-        status: 'approved'
+        status: 'approved',
+        onboardingStep: 'ai-setup'
       } as UserProfile;
       localStorage.setItem(stateKey, JSON.stringify(newProfile));
       const savedList = localStorage.getItem(PROFILES_LIST_KEY);
@@ -128,12 +180,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     setUser(username);
     setProject(targetProjectState);
+    setOnboardingStepState("ai-setup");
     localStorage.setItem('phd_active_session_username', username);
   };
 
   const loginDirectly = (username: string, projectState: PaperProject) => {
     setUser(username);
     setProject(projectState);
+    setOnboardingStepState("ai-setup");
+    try {
+      const raw = localStorage.getItem(`${PROFILE_STATE_PREFIX}${username}`);
+      if (raw) {
+        const profile = JSON.parse(raw) as UserProfile;
+        profile.onboardingStep = "ai-setup";
+        localStorage.setItem(`${PROFILE_STATE_PREFIX}${username}`, JSON.stringify(profile));
+      }
+    } catch (e) {
+      console.error(e);
+    }
     localStorage.setItem('phd_active_session_username', username);
   };
 
@@ -145,6 +209,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       user,
       project,
       loading,
+      onboardingStep,
+      setOnboardingStep,
       login,
       loginDirectly,
       logout,

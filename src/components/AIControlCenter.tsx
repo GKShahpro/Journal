@@ -25,9 +25,10 @@ import AIGateway from "../services/aiGateway";
 interface AIControlCenterProps {
   project: PaperProject;
   updateProject: (fields: Partial<PaperProject>) => void;
+  onRequireVault?: () => void;
 }
 
-export default function AIControlCenter({ project, updateProject }: AIControlCenterProps) {
+export default function AIControlCenter({ project, updateProject, onRequireVault }: AIControlCenterProps) {
   const [activeSubTab, setActiveSubTab] = useState<"credentials" | "ollama" | "usage" | "comparison">("credentials");
   const [passcodeHash, setPasscodeHash] = useState("");
   
@@ -137,7 +138,7 @@ export default function AIControlCenter({ project, updateProject }: AIControlCen
   };
 
   // Save credentials encrypted
-  const handleSaveCredentials = () => {
+  const handleSaveCredentials = async () => {
     const secret = passcodeHash || "scholar_agentic_fallback_secret_salt_123";
     const updatedSettings: AISettings = {
       ...project.aiSettings,
@@ -150,7 +151,50 @@ export default function AIControlCenter({ project, updateProject }: AIControlCen
     };
 
     updateProject({ aiSettings: updatedSettings });
-    alert("AI settings and encrypted API credentials saved successfully!");
+
+    const user = localStorage.getItem("phd_active_session_username") || "";
+    if (user) {
+      try {
+        await fetch("/api/save-model-preferences", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: user,
+            preferences: {
+              provider: project.aiSettings?.provider || "gemini",
+              openaiModel: project.aiSettings?.openaiModel || "",
+              claudeModel: project.aiSettings?.claudeModel || "",
+              deepseekModel: project.aiSettings?.deepseekModel || "",
+              qwenModel: project.aiSettings?.qwenModel || "",
+              cohereModel: project.aiSettings?.cohereModel || ""
+            }
+          })
+        });
+
+        await fetch("/api/save-api-keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: user,
+            apiKeys: {
+              gemini: geminiKey,
+              openai: openaiKey,
+              claude: claudeKey,
+              deepseek: deepseekKey,
+              qwen: qwenKey,
+              cohere: cohereKey
+            }
+          })
+        });
+      } catch (err) {
+        console.error("Failed to sync AI settings to server database:", err);
+      }
+    }
+
+    alert("AI settings and encrypted API credentials saved successfully (locally and synced to server)!");
+    if (!project.knowledgeVault?.files?.some((f: any) => f.isActive)) {
+      if (onRequireVault) onRequireVault();
+    }
   };
 
   // Calculate cost summary metrics

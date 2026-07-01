@@ -14,6 +14,14 @@ export const DEFAULT_STATE = (username: string): PaperProject => ({
   dissertationMaterials: "",
   styleAspiration: "",
   authorDetails: "",
+  authorName: "",
+  orcidId: "",
+  authorAffiliation: "",
+  authorEmail: "",
+  coAuthorName: "",
+  coAuthorOrcidId: "",
+  coAuthorAffiliation: "",
+  coAuthorEmail: "",
   currentPhase: "A",
   aiSettings: { provider: "gemini" },
   sections: {},
@@ -177,6 +185,8 @@ export interface WritingStyleProfile {
   rawAnalysis?: any;
 }
 
+export type OnboardingStep = "login" | "ai-setup" | "knowledge-vault" | "workshop";
+
 export interface UserProfile {
   username: string;
   passcodeHash?: string;
@@ -188,12 +198,335 @@ export interface UserProfile {
   authenticId?: string;
   status?: "pending" | "approved";
   activationKeyHash?: string;
+  pendingEmail?: string;
+  pendingPhone?: string;
+  pendingFullName?: string;
+  pendingAffiliation?: string;
+  pendingAuthenticId?: string;
+  idDocument?: string;
+  pendingIdDocument?: string;
+  idDocumentName?: string;
+  pendingIdDocumentName?: string;
+  pendingUpdateKeyHash?: string;
+  
+  // Onboarding wizard state — persisted across refreshes
+  onboardingStep?: OnboardingStep;
   
   // Multi-workspace & style personalization support
   projects?: PaperProject[];
   activeProjectId?: string;
   writingProfiles?: WritingStyleProfile[];
   activeStyleProfileId?: string;
+}
+
+// --- Knowledge Vault Types ---
+
+export type SourceType =
+  | "Upload File"
+  | "URL Import"
+  | "DOI Lookup"
+  | "ISBN Book"
+  | "PMID Biomedical"
+  | "arXiv Preprint"
+  | "OpenAlex Record"
+  | "SSRN Paper"
+  | "Zenodo Record"
+  | "ResearchGate"
+  | "Google Books"
+  | "YouTube Video"
+  | "Podcast Episode"
+  | "Audio File"
+  | "Video File"
+  | "Image OCR"
+  | "Manual Entry"
+  | "Webpage"
+  | "Journal Article"
+  | "Book"
+  | "Book Chapter"
+  | "Conference Paper"
+  | "Online Newspaper Article"
+  | "Magazine Article"
+  | "Research Report"
+  | "Government Publication"
+  | "Policy Document"
+  | "Legal Document"
+  | "Thesis"
+  | "Dissertation"
+  | "Working Paper"
+  | "Dataset"
+  | "Database"
+  | "Video"
+  | "Podcast"
+  | "Interview"
+  | "Image"
+  | "Map"
+  | "Software"
+  | "AI Generated Content"
+  | "PDF Upload"
+  | "Personal Notes"
+  | "Other";
+
+export interface CitationAuthor {
+  id: string;
+  firstName: string;
+  middleName?: string;
+  lastName: string;
+  suffix?: string;
+  orcid?: string;
+  affiliation?: string;
+  email?: string;
+  corresponding?: boolean;
+  order: number;
+}
+
+export interface CitationPublicationDetails {
+  journalName?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  articleNumber?: string;
+  specialIssue?: string;
+  publisher?: string;
+  edition?: string;
+  isbn?: string;
+  issn?: string;
+  eissn?: string;
+  series?: string;
+  seriesNumber?: string;
+  conferenceName?: string;
+  conferenceLocation?: string;
+  conferenceDate?: string;
+  proceedings?: string;
+  reportNumber?: string;
+  institution?: string;
+  department?: string;
+  university?: string;
+  degree?: string;
+  faculty?: string;
+  supervisor?: string;
+  coSupervisor?: string;
+  websiteName?: string;
+}
+
+export interface CitationDates {
+  publicationDate?: string;
+  onlinePublicationDate?: string;
+  lastUpdated?: string;
+  accessDate?: string;
+  createdDate?: string;
+  archivedDate?: string;
+}
+
+export interface CitationIdentifiers {
+  doi?: string;
+  url?: string;
+  permanentUrl?: string;
+  shortUrl?: string;
+  pmid?: string;
+  pmcid?: string;
+  arxivId?: string;
+  ssrnId?: string;
+  researchGateUrl?: string;
+  zenodoDoi?: string;
+  handleIdentifier?: string;
+  openAlexId?: string;
+  crossrefId?: string;
+}
+
+export interface CitationReliability {
+  peerReviewed: "Yes" | "No" | "Unknown";
+  evidenceLevel: "High" | "Medium" | "Low";
+  publicationType: "Primary" | "Secondary" | "Tertiary";
+  openAccess?: boolean;
+  fundingSource?: string;
+  conflictOfInterest?: string;
+  retractionStatus?: "None" | "Retracted" | "Correction";
+  factChecked?: boolean;
+}
+
+export interface CitationExtraction {
+  fullText?: string;
+  executiveSummary?: string;
+  aiSummary?: string;
+  importantQuotes?: string[];
+  keyFindings?: string[];
+  methodology?: string;
+  researchQuestions?: string[];
+  hypotheses?: string[];
+  variables?: string[];
+  results?: string;
+  limitations?: string;
+  recommendations?: string;
+  conclusion?: string;
+}
+
+export interface CitationClassification {
+  researchType?: "Qualitative" | "Quantitative" | "Mixed Methods" | "Experimental" | "Theoretical" | "Review" | "Meta-analysis" | "Case Study" | "Survey" | "Historical";
+  methodology?: string;
+  sampling?: string;
+  population?: string;
+  sampleSize?: string;
+  analysisMethod?: string;
+  softwareUsed?: string;
+  framework?: string;
+  theory?: string;
+  model?: string;
+  sdgMapping?: string[];
+  unescoClassification?: string;
+  oecdClassification?: string;
+}
+
+export interface CitationAIKnowledge {
+  mainConcepts?: string[];
+  namedEntities?: string[];
+  relationships?: string[];
+  topics?: string[];
+  semanticEmbeddings?: string;
+  linkedSources?: string[];
+  similarSources?: string[];
+  contradictingSources?: string[];
+  supportingSources?: string[];
+}
+
+export interface CitationVerification {
+  doiLookup?: boolean;
+  crossref?: boolean;
+  openAlex?: boolean;
+  pubmed?: boolean;
+  googleBooks?: boolean;
+  orcid?: boolean;
+  isbnVal?: boolean;
+  brokenUrl?: boolean;
+  duplicate?: boolean;
+  missingMetadata?: boolean;
+}
+
+export interface CitationPersonalResearch {
+  importance: number; // 1-5
+  confidence?: "High" | "Medium" | "Low";
+  readStatus: "Unread" | "Skimmed" | "Read" | "Synthesized";
+  readingProgress?: number; // percentage
+  priority: "Low" | "Medium" | "High" | "Urgent";
+  collection?: string;
+  folder?: string;
+  project?: string;
+  customTags?: string[];
+  favorite?: boolean;
+  pinned?: boolean;
+  privacy: "Private" | "Public";
+}
+
+export interface CitationRelationship {
+  id: string;
+  targetFileId: string;
+  targetTitle: string;
+  relationshipType: "Supports" | "Contradicts" | "Extends" | "Replicates" | "Cites" | "Is Cited By" | "Uses Same Dataset" | "Same Theory" | "Same Methodology";
+}
+
+export interface ExtractionAuditItem {
+  field: string;
+  value: string;
+  source: string;
+  confidence: number;
+  verified: boolean;
+}
+
+export interface CitationValidationError {
+  id: string;
+  severity: "error" | "warning";
+  message: string;
+  suggestedFix: string;
+}
+
+export interface CitationMetadata {
+  sourceType: SourceType;
+  title: string;
+  subtitle?: string;
+  shortDescription?: string;
+  abstract?: string;
+  keywords?: string[];
+  subjectArea?: string;
+  discipline?: string;
+  researchDomain?: string;
+  language?: string;
+  originalLanguage?: string;
+  country?: string;
+  region?: string;
+  institution?: string;
+  organization?: string;
+  publisher?: string;
+  publishingPlatform?: string;
+  websiteName?: string;
+  authors: CitationAuthor[];
+  publicationDetails: CitationPublicationDetails;
+  dates: CitationDates;
+  identifiers: CitationIdentifiers;
+  reliability: CitationReliability;
+  extraction: CitationExtraction;
+  classification: CitationClassification;
+  aiKnowledge: CitationAIKnowledge;
+  verification: CitationVerification;
+  personal: CitationPersonalResearch;
+  relationships: CitationRelationship[];
+  notes?: string;
+  extractionAudit?: ExtractionAuditItem[];
+  validationErrors?: CitationValidationError[];
+}
+
+export interface VaultFileOverview {
+  title: string;
+  abstract: string;
+  author: string;
+  year?: string;
+  institutionOrJournal?: string;
+  volumeIssue?: string;
+  doiOrUrl?: string;
+  chapters: { name: string; summary: string }[];
+  keyTerms: string[];
+  keyFindings?: string[];
+  keyDataPoints?: string[];
+  citationTag: string;
+  bibtex?: string;
+  
+  // Extended Metadata Fields
+  genre?: string;
+  pages?: string;
+  publisher?: string;
+  issnIsbn?: string;
+  arxivId?: string;
+  pmid?: string;
+  pmcid?: string;
+  accessDate?: string;
+  alternativeCitations?: { [style: string]: string };
+}
+
+export interface VaultChunk {
+  id: string;
+  fileId: string;
+  content: string;
+  sectionHint: string;
+  index: number;
+}
+
+export interface VaultFile {
+  id: string;
+  fileName: string;
+  fileType: string;
+  fileSize: number;
+  uploadedAt: string;
+  isActive: boolean;
+  status: "processing" | "ready" | "error";
+  extractedText: string;
+  parsedOverview?: VaultFileOverview;
+  citationMetadata?: CitationMetadata;
+  chunks: VaultChunk[];
+  charCount: number;
+  errorMessage?: string;
+}
+
+export interface KnowledgeVault {
+  files: VaultFile[];
+  lastUpdated: string;
 }
 
 export interface PaperProject {
@@ -210,7 +543,15 @@ export interface PaperProject {
   dissertationMaterials: string;
   styleAspiration: string;
   authorDetails: string;
-  currentPhase: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I";
+  authorName?: string;
+  orcidId?: string;
+  authorAffiliation?: string;
+  authorEmail?: string;
+  coAuthorName?: string;
+  coAuthorOrcidId?: string;
+  coAuthorAffiliation?: string;
+  coAuthorEmail?: string;
+  currentPhase: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "G1" | "G2" | "H" | "I";
   aiSettings: AISettings;
   
   // Project metadata
@@ -258,6 +599,12 @@ export interface PaperProject {
   // Personalized writing style settings
   styleLearningEnabled?: boolean;
   activeStyleProfileId?: string;
+
+  // Manuscript editor approval
+  manuscriptApproved?: boolean;
+
+  // Knowledge Vault
+  knowledgeVault?: KnowledgeVault;
 }
 
 export const WORKFLOW_PHASES = [
@@ -268,6 +615,8 @@ export const WORKFLOW_PHASES = [
   { id: "E", name: "Requirements", desc: "Author guideline checklist parsing" },
   { id: "F", name: "Drafting", desc: "Guided section co-writer" },
   { id: "G", name: "Quality Control", desc: "Peer review compliance audit" },
+  { id: "G1", name: "Redrafting", desc: "Re-draft based on peer review & pre-flight control" },
+  { id: "G2", name: "Manuscript Editor", desc: "Edit, approve & download final manuscript" },
   { id: "H", name: "Submission Pack", desc: "Compile cover letter & checklists" },
   { id: "I", name: "Submission Support", desc: "Portal trackers & portal letters" }
 ] as const;

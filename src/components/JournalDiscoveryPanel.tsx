@@ -22,28 +22,73 @@ export default function JournalDiscoveryPanel({
 
   const loadStandardJournals = () => {
     setError(null);
-    const standardJournals: RecommendJournal[] = [
-      {
-        name: "AI and Ethics",
-        publisher: "Springer Nature",
-        scopeFit: "Direct fit for theoretical conceptual analysis blending Eastern ethical structures with statecraft and modern technological responsibility.",
-        ranking: "Scopus indexed, ESCI, high growth JIF.",
-        feeStatus: "No APC to publish under standard subscription option. Mandatory open access is fully optional.",
-        submissionOpenness: "Average 4-6 weeks first editorial feedback.",
-        reviewContext: "Double-blind constructive peer review, highly supportive of innovative global ethics perspectives.",
-        whyFit: "Direct editorial interest in international governance frameworks, global philosophies, and indigenous ethical systems."
-      },
-      {
-        name: "Journal of Business Ethics",
-        publisher: "Springer",
-        scopeFit: "The premier elite forum for publishing non-Western corporate accountability models, corporate governance philosophies, and systemic ethics.",
-        ranking: "FT50, Scopus Q1, Web of Science high JIF.",
-        feeStatus: "Zero fee subscription track available; high prestige peer venue.",
-        submissionOpenness: "Average 8-12 weeks comprehensive academic review.",
-        reviewContext: "Double-blind, prestigious board.",
-        whyFit: "Matches Dr. Govinda's high-rigor comparative text analyses aligning Upanishadic and Kautilyan theory."
-      }
-    ];
+    const titleLower = (project.title || "").toLowerCase();
+    
+    let standardJournals: RecommendJournal[];
+    
+    if (
+      titleLower.includes("westphalia") ||
+      titleLower.includes("rta") ||
+      titleLower.includes("dhamma") ||
+      titleLower.includes("international order") ||
+      titleLower.includes("international relations")
+    ) {
+      standardJournals = [
+        {
+          name: "International Studies Quarterly",
+          publisher: "Oxford University Press (for ISA)",
+          scopeFit: "Excellent venue for theoretical contributions proposing alternative ontologies and non-Western perspectives to international order.",
+          ranking: "Scopus Q1, Web of Science, Top 5 IR Journal.",
+          feeStatus: "Zero APC for standard subscription publishing.",
+          submissionOpenness: "Average 8-12 weeks first response.",
+          reviewContext: "Double-blind, rigorous peer review from leading international relations scholars.",
+          whyFit: "Directly aligns with the paper's challenge to Westphalian hegemony and introduction of alternative global ontologies."
+        },
+        {
+          name: "European Journal of International Relations",
+          publisher: "SAGE Publications (for ECPR-SGIR)",
+          scopeFit: "Premier venue for critical international relations theory, philosophical foundations of IR, and relational ontologies.",
+          ranking: "Scopus Q1, Web of Science, Top-tier IR Journal.",
+          feeStatus: "Zero APC for standard subscription publishing.",
+          submissionOpenness: "Average 6-8 weeks first response.",
+          reviewContext: "Extremely rigorous double-blind peer review emphasizing theoretical originality.",
+          whyFit: "Perfect match for a hermeneutic reconstruction of Rta and Dhamma as alternatives to anarchy."
+        },
+        {
+          name: "Millennium: Journal of International Studies",
+          publisher: "SAGE Publications",
+          scopeFit: "Well-known for publishing boundary-pushing critical IR theory, post-colonial scholarship, and alternative cosmologies of order.",
+          ranking: "Scopus Q2/Q1, highly influential critical venue.",
+          feeStatus: "Zero APC subscription track available.",
+          submissionOpenness: "Average 4-6 weeks turnaround.",
+          reviewContext: "Double-blind, constructive reviews open to non-traditional frameworks.",
+          whyFit: "Directly matches the post-colonial and non-Western focus of leveraging classical Sanskrit-Vedic ontologies to rethink sovereignty."
+        }
+      ];
+    } else {
+      standardJournals = [
+        {
+          name: "AI and Ethics",
+          publisher: "Springer Nature",
+          scopeFit: "Direct fit for theoretical conceptual analysis blending Eastern ethical structures with statecraft and modern technological responsibility.",
+          ranking: "Scopus indexed, ESCI, high growth JIF.",
+          feeStatus: "No APC to publish under standard subscription option. Mandatory open access is fully optional.",
+          submissionOpenness: "Average 4-6 weeks first editorial feedback.",
+          reviewContext: "Double-blind constructive peer review, highly supportive of innovative global ethics perspectives.",
+          whyFit: "Direct editorial interest in international governance frameworks, global philosophies, and indigenous ethical systems."
+        },
+        {
+          name: "Journal of Business Ethics",
+          publisher: "Springer",
+          scopeFit: "The premier elite forum for publishing non-Western corporate accountability models, corporate governance philosophies, and systemic ethics.",
+          ranking: "FT50, Scopus Q1, Web of Science high JIF.",
+          feeStatus: "Zero fee subscription track available; high prestige peer venue.",
+          submissionOpenness: "Average 8-12 weeks comprehensive academic review.",
+          reviewContext: "Double-blind, prestigious board.",
+          whyFit: "Matches Dr. Govinda's high-rigor comparative text analyses aligning Upanishadic and Kautilyan theory."
+        }
+      ];
+    }
     setShortlist(standardJournals);
     // Auto-select the first one if none is selected
     if (!project.targetJournal) {
@@ -148,16 +193,16 @@ export default function JournalDiscoveryPanel({
       ) : (
         listToRender && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-brand-950/30 border border-brand-500/10 rounded-xl p-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#FAF9F6] border border-[#E2E8F0] rounded-xl p-4">
               <div>
-                <h4 className="text-sm font-medium text-white font-display font-display">Target Publication</h4>
-                <p className="text-xs text-gray-400">
-                  Select a journal to locks-in its submission constraints for Phase E compliance translation.
+                <h4 className="text-sm font-bold text-[#1A365D] font-serif">Target Publication Venue</h4>
+                <p className="text-xs text-gray-500">
+                  Select a journal to lock-in submission constraints for Phase E compliance translation.
                 </p>
               </div>
               <button
                 onClick={findJournals}
-                className="px-3 py-1.5 bg-brand-900/60 hover:bg-brand-900/90 border border-white/10 rounded-lg text-xs font-mono text-gray-300 transition-all cursor-pointer"
+                className="px-3 py-1.5 bg-[#1A365D] hover:bg-[#122847] text-white rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer shadow-sm"
               >
                 Re-scan Registries
               </button>
@@ -170,66 +215,66 @@ export default function JournalDiscoveryPanel({
                   <div
                     key={i}
                     onClick={() => selectJournal(journal)}
-                    className={`glass-effect rounded-xl border p-5 transition-all duration-200 cursor-pointer flex flex-col justify-between group ${
+                    className={`bg-white rounded-xl border p-5 transition-all duration-200 cursor-pointer flex flex-col justify-between group shadow-sm ${
                       isSelected
-                        ? "border-brand-500 bg-brand-950/20 ring-1 ring-brand-500"
-                        : "border-white/5 hover:border-white/10"
+                        ? "border-[#C08A3E] bg-[#FFFBF5]/60 ring-1 ring-[#C08A3E]"
+                        : "border-[#E2E8F0] hover:border-[#C08A3E]/50"
                     }`}
                   >
                     <div className="space-y-4">
                       <div className="flex justify-between items-start gap-4">
                         <div>
-                          <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-brand-900/30 text-brand-300 rounded border border-brand-500/10">
+                          <span className="text-[10px] font-bold font-mono px-2 py-0.5 bg-[#1A365D]/10 text-[#1A365D] rounded border border-[#1A365D]/15">
                             {journal.publisher}
                           </span>
-                          <h3 className="text-base font-bold text-white font-display mt-2 group-hover:text-brand-300 transition-colors">
+                          <h3 className="text-base font-bold text-[#1A365D] font-serif mt-2 group-hover:text-[#C08A3E] transition-colors">
                             {journal.name}
                           </h3>
                         </div>
                         <div
                           className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
                             isSelected
-                              ? "bg-brand-500 border-brand-500 text-white"
-                              : "border-white/20 text-transparent"
+                              ? "bg-[#C08A3E] border-[#C08A3E] text-white"
+                              : "border-[#CBD5E1] text-transparent"
                           }`}
                         >
                           <Check className="w-3.5 h-3.5" />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 bg-white/[0.02] p-3 rounded-lg border border-white/5">
+                      <div className="grid grid-cols-2 gap-3 bg-[#F8FAFC] p-3 rounded-lg border border-[#F1F5F9]">
                         <div>
-                          <span className="text-[10px] font-bold font-mono text-gray-400 block uppercase">Fee / APC Status:</span>
-                          <span className="text-xs text-brand-200 mt-1 block font-mono">{journal.feeStatus}</span>
+                          <span className="text-[10px] font-bold font-mono text-gray-500 block uppercase">Fee / APC Status:</span>
+                          <span className="text-xs text-[#1A365D] font-semibold mt-1 block font-mono">{journal.feeStatus}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold font-mono text-gray-400 block uppercase">Indexing & Ranking:</span>
-                          <span className="text-xs text-brand-200 mt-1 block font-mono">{journal.ranking}</span>
+                          <span className="text-[10px] font-bold font-mono text-gray-500 block uppercase">Indexing & Ranking:</span>
+                          <span className="text-xs text-[#1A365D] font-semibold mt-1 block font-mono">{journal.ranking}</span>
                         </div>
                       </div>
 
-                      <div className="space-y-2 text-xs">
+                      <div className="space-y-2.5 text-xs">
                         <div>
-                          <span className="font-bold font-mono text-brand-300 uppercase block">Aim & Scope Alignment:</span>
-                          <p className="text-gray-300 mt-0.5 leading-relaxed">{journal.scopeFit}</p>
+                          <span className="font-bold font-mono text-[#C08A3E] uppercase block">Aim & Scope Alignment:</span>
+                          <p className="text-gray-700 mt-0.5 leading-relaxed font-sans">{journal.scopeFit}</p>
                         </div>
                         <div>
-                          <span className="font-bold font-mono text-brand-300 uppercase block">Why this is an ideal strategic fit:</span>
-                          <p className="text-gray-300 mt-0.5 leading-relaxed">{journal.whyFit}</p>
+                          <span className="font-bold font-mono text-[#C08A3E] uppercase block">Why this is an ideal strategic fit:</span>
+                          <p className="text-gray-700 mt-0.5 leading-relaxed font-sans">{journal.whyFit}</p>
                         </div>
                         <div>
-                          <span className="font-bold font-mono text-brand-300 uppercase block">Reviewing Style:</span>
-                          <p className="text-gray-400 mt-0.5 leading-relaxed italic">{journal.reviewContext}</p>
+                          <span className="font-bold font-mono text-[#C08A3E] uppercase block">Reviewing Style:</span>
+                          <p className="text-gray-500 mt-0.5 leading-relaxed italic font-sans">{journal.reviewContext}</p>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex justify-end pt-4 mt-4 border-t border-white/5">
+                    <div className="flex justify-end pt-4 mt-4 border-t border-[#F1F5F9]">
                       <span className={`text-[11px] font-mono flex items-center gap-1 ${
-                        isSelected ? "text-brand-400 font-semibold" : "text-gray-500"
+                        isSelected ? "text-[#C08A3E] font-bold" : "text-gray-400 group-hover:text-gray-600"
                       }`}>
                         {isSelected ? "Selected Target Venue" : "Click to select journal"}
-                        <ChevronRight className="w-3 h-3 h-3" />
+                        <ChevronRight className="w-3 h-3" />
                       </span>
                     </div>
                   </div>

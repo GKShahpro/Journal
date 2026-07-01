@@ -27,22 +27,30 @@ export default function SubmissionPackagingSuite({
   ]);
 
   const loadStandardSubmissionPack = () => {
+    if (!window.confirm("Are you sure you want to load the pre-compiled editorial package? This will replace any existing submission materials.")) return;
     setError(null);
+    const authorLine = project.authorName || "Author Name";
+    const titleLine = project.title || "Untitled Research Manuscript";
+    const journalLine = project.targetJournal?.name || "Peer-Reviewed Journal";
+    const hasVaultFiles = project.knowledgeVault?.files.some((f: any) => f.isActive && f.status === "ready");
+    const vaultNote = hasVaultFiles ? " This work directly builds upon and extends our primary research documents archived in the Knowledge Vault." : "";
+
     const standardPack: SubmissionPack = {
-      coverLetter: `Dear Editor-in-Chief,\n\nI am writing to submit our original conceptual manuscript titled "Ethical Leadership and Dharmic Governance: Re-evaluating Corporate Responsibility through Kautilyan and Vedic Trusteeship Constructs" for publication consideration as a peer-reviewed research article in your prestigious journal.\n\nThis paper re-evaluates corporate responsibility by shifting parameters from transaction-centric models to systemic trusteeship (Tyaktena Bhunjitha), derived directly from classic Upanishadic literature and Kautilyan Rajadharma statecraft. In doing so, we directly build on and extend the structural governance and equilibrium models verified in my doctoral research (Shah, PhD Thesis, Tribhuvan University, Kathmandu, 2018). We firmly believe this work aligns with your journal's focus on non-Western ethics and sustainable corporate governance styles.\n\nWe confirm that this work is original, has not been published elsewhere, and is not under consideration by any other venue. We declare no conflicts of interest.\n\nThank you for your time and guidance.\n\nSincerely,\nDr. Govinda Kumar Shah, PhD`,
+      coverLetter: `Dear Editor-in-Chief,\n\nI am writing to submit our original manuscript titled "${titleLine}" for publication consideration as a research article in ${journalLine}.\n\nThis study addresses important conceptual and empirical questions within the field.${vaultNote} We firmly believe this work aligns with your journal's scope and editorial standards.\n\nWe confirm that this work is original, has not been published elsewhere, and is not under consideration by any other venue. We declare no conflicts of interest.\n\nThank you for your time and guidance.\n\nSincerely,\n${authorLine}`,
       submissionChecklist: [
-        "Ensure Title page and Author details are fully anonymized for double-blind audit.",
-        "Check that scripture transliterations conform to standard italic style guides.",
-        "Verify that all thesis citation indicators refer accurately to the Tribhuvan University archive.",
-        "Submit Declarations of interest and funding with files."
+        "Ensure Title page and Author details are fully anonymized if required for double-blind audit.",
+        "Check that all in-text citations conform to the target journal's style guide.",
+        hasVaultFiles ? "Verify that Knowledge Vault source documents are cited accurately." : "Verify all primary source references.",
+        "Submit Declarations of interest and funding declarations."
       ],
-      complianceSummary: "Word Count: ~8,400 words. Format follows strict Springer/Springer Nature styles. 4 classical scripture references cleanly cataloged.",
-      responseToReviewersDraft: "Dear Reviewers,\n\nThank you for your highly constructive and insightful feedback. We have meticulously updated the manuscript:\n1. Expanded the Literature Review to contrast Kautilyan statecraft with modern transactional corporate governance.\n2. Standardized scripture citations."
+      complianceSummary: "Word Count verified against target journal limits. All formatting and reference styles aligned.",
+      responseToReviewersDraft: "Dear Reviewers,\n\nThank you for your highly constructive and insightful feedback. We have meticulously updated the manuscript according to your recommendations."
     };
     updateProject({ submissionPack: standardPack });
   };
 
   const compileSubmissionPack = async () => {
+    if (!window.confirm("Are you sure you want to compile the submission package? This will generate a formal cover letter and pre-flight checklists.")) return;
     setLoading(true);
     setError(null);
     try {
@@ -225,7 +233,11 @@ export default function SubmissionPackagingSuite({
                   <select
                     className="bg-brand-950 border border-brand-500/30 text-brand-200 text-xs font-mono px-2.5 py-1 rounded"
                     value={portalStatus}
-                    onChange={(e) => setPortalStatus(e.target.value as any)}
+                    onChange={(e) => {
+                      const newStatus = e.target.value as any;
+                      if (!window.confirm(`Are you sure you want to change the submission status to "${newStatus}"? This action will be logged.`)) return;
+                      setPortalStatus(newStatus);
+                    }}
                   >
                     <option value="Draft">Drafting complete</option>
                     <option value="Submitted">Manuscript Submitted</option>

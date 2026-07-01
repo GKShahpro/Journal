@@ -20,36 +20,41 @@ export default function GroundingMapDisplay({
   const [error, setError] = useState<string | null>(null);
 
   const loadStandardGroundingMap = () => {
-    setError(null);
-    const standardMap: GroundingMap = {
-      conceptualFramework: "Foundational articulation of Vedic Trusteeship theory (Isavasya Upanishad, Verse 1) mapped onto classical Kautilyan Rajadharma (statecraft accountability) as a baseline for corporate moral stewardship and CSR, substantially referencing the PhD thesis of Dr. Govinda Kumar Shah (Tribhuvan University, Nepal) as the backbone.",
+    const hasVaultFiles = project.knowledgeVault?.files.some((f: any) => f.isActive && f.status === "ready");
+    const vaultReference = hasVaultFiles 
+      ? "Substantially grounding all concepts in the primary documents uploaded to the Knowledge Vault."
+      : "Grounding conceptual arguments in relevant academic literature and primary domain references.";
+
+    const standardMap = {
+      conceptualFramework: `Theoretical framework grounded in ${project.title || "the core study topic"}. ${vaultReference}`,
       keyConstructs: [
-        "Isavasya Trusteeship (Tyaktena Bhunjitha): Moral stewardship of enterprise resources and welfare-focused distribution over raw shareholder maximization.",
-        "Kautilyan Rajadharma & Yogakshema: Adapting ethical ruler duties of statecraft into modern director fiduciary and moral accountability.",
-        "Corporate Dharmic Responsibility (CDR): Systematizing general Duty concepts into actionable, metrics-aligned environmental & community corporate structures."
+        "Core Construct 1: Foundational theoretical concept defining the primary unit of analysis.",
+        "Core Construct 2: Secondary mechanism explaining relational or causal interactions.",
+        "Domain Anchor: Operational concept linking theory to empirical or conceptual application."
       ],
       theoreticalAssumptions: [
-        "Natural and systemic wealth is viewed as a collective trust; corporations function as stewards rather than absolute mineral/wealth owners.",
-        "Enterprise value and success are evaluated primarily by 'Yogakshema'—securing material and intellectual prosperity for all societal blocks."
+        "Primary variables or constructs operate within a structured, identifiable academic paradigm.",
+        "Analytical frameworks must maintain logical coherence across theoretical and operational levels."
       ],
       reusableArguments: [
-        "Western shareholder supremacy creates structural moral voids and severe externalized costs; Eastern trusteeship builds a self-correcting ethical baseline.",
-        "Kautilya's Arthasastra does not advocate raw, amoral pragmatism but demonstrates that ethical principles (Dharma) are the prerequisite to lasting material prosperity (Artha)."
+        "Existing standard models exhibit critical conceptual gaps when addressing complex systemic dynamics.",
+        "Integrating domain-specific grounding provides a more robust, publishable explanatory framework."
       ],
       relevantCitations: [
-        "Shah, G. K. (2018). International Relations and Diplomatic History of Nepal. Tribhuvan University, Nepal: Doctoral Thesis Dissertation.",
-        "Kautilya. (c. 3rd century BCE). Arthasastra (R.P. Kangle, Trans., 1972).",
-        "Isavasya Upanishad. Verse 1."
+        "Primary Uploaded Manuscript / Thesis (Knowledge Vault Reference)",
+        "Key Domain Reference A (To be verified in Citation Center)",
+        "Key Domain Reference B (To be verified in Citation Center)"
       ],
       consistentTerminology: [
-        "Yogakshema (Securing societal welfare)",
-        "Lokasangraha (Universal common collective preservation)",
-        "Tyaktena Bhunjitha (Enjoying through renunciation / Trusteeship)",
-        "Dharmic Stewardship (Governance rooted in metaphysical obligation)"
+        "Core Theoretical Term",
+        "Primary Analytical Construct",
+        "Methodological Framework",
+        "Domain-Specific Indicator"
       ],
-      philosophicalAnchors: "A unified synthesis bridging the Upanishads and Kautilyan governance constructs to establish an authentic Indian Corporate Social Stewardship model, leveraging the PhD dissertation of Shah (2018) as the foundational paradigm.",
-      academicVoiceAdjustment: "Adopts precise Sanskrit text terminology parsed with high-rigor, publication-ready academic business ethics discourse."
+      philosophicalAnchors: `Rigorous academic framework aligned with target publication standards. ${vaultReference}`,
+      academicVoiceAdjustment: "Adopts precise, publication-ready academic terminology tailored to the specific discipline and target journal."
     };
+
     updateProject({ groundingMap: standardMap });
   };
 

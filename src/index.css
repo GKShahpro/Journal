@@ -13,14 +13,34 @@
   --color-success-base: #10B981;
   --color-warning-base: #F59E0B;
   --color-border-base: #E5E7EB;
+
+  /* Brand Colors definition for light theme fallback */
+  --color-brand-50: #FAF8F5;
+  --color-brand-100: #FAF6F0;
+  --color-brand-200: #FAF0E6;
+  --color-brand-300: #C08A3E;
+  --color-brand-400: #A87630;
+  --color-brand-500: #1A365D; /* Oxford Blue */
+  --color-brand-600: #122847;
+  --color-brand-650: #172D4D;
+  --color-brand-700: #0E203A;
+  --color-brand-800: #0A172B;
+  --color-brand-900: #06101F;
+  --color-brand-950: #030810;
 }
 
-/* Base style resets */
+/* Base style resets — override Tailwind v4 preflight height:100% to allow page scrolling */
+html, body, #root {
+  height: auto !important;
+  min-height: 100% !important;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: #F8FAFC;
   color: #1A365D;
   overflow-x: hidden;
+  overflow-y: auto;
 }
 
 /* Blueprint radial grid pattern for premium desktop canvas */
@@ -125,11 +145,31 @@ textarea:focus:not(.border-0) {
   color: #1A365D !important;
 }
 
-.glass-effect .text-white,
-.glass-effect h4.text-white,
-.glass-effect h3.text-white,
-.glass-effect h2.text-white {
+.glass-effect .text-white:not(button):not(button *):not([class*="bg-[#"]):not([class*="bg-[#"] *):not([class*="bg-brand-"]):not([class*="bg-brand-"] *),
+.glass-effect h4.text-white:not(button):not(button *):not([class*="bg-[#"]):not([class*="bg-[#"] *):not([class*="bg-brand-"]):not([class*="bg-brand-"] *),
+.glass-effect h3.text-white:not(button):not(button *):not([class*="bg-[#"]):not([class*="bg-[#"] *):not([class*="bg-brand-"]):not([class*="bg-brand-"] *),
+.glass-effect h2.text-white:not(button):not(button *):not([class*="bg-[#"]):not([class*="bg-[#"] *):not([class*="bg-brand-"]):not([class*="bg-brand-"] *) {
   color: #1A365D !important;
+}
+
+/* Explicitly preserve white text & icons inside buttons and dark background layouts */
+.glass-effect button.text-white,
+.glass-effect button .text-white,
+.glass-effect button,
+.glass-effect button .lucide,
+.glass-effect [class*="bg-[#1A365D]"] .text-white,
+.glass-effect [class*="bg-[#1A365D]"] .lucide,
+.glass-effect [class*="bg-brand-500"] .text-white,
+.glass-effect [class*="bg-brand-500"] .lucide,
+.glass-effect [class*="bg-brand-600"] .text-white,
+.glass-effect [class*="bg-brand-600"] .lucide {
+  color: #FFFFFF !important;
+}
+.glass-effect button .lucide,
+.glass-effect [class*="bg-[#1A365D]"] .lucide,
+.glass-effect [class*="bg-brand-500"] .lucide,
+.glass-effect [class*="bg-brand-600"] .lucide {
+  stroke: #FFFFFF !important;
 }
 
 .glass-effect .text-gray-300,
@@ -219,4 +259,71 @@ textarea:focus:not(.border-0) {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Intercept low-contrast 'Back' buttons and map to clean secondary buttons */
+button.border-white\/10,
+button[class*="border-white/10"] {
+  border-color: #CBD5E1 !important;
+  color: #475569 !important;
+  background-color: #FAF8F5 !important;
+}
+button.border-white\/10:hover,
+button[class*="border-white/10"]:hover {
+  background-color: #F1F5F9 !important;
+  color: #1A365D !important;
+}
+
+/* Intercept disabled primary buttons for correct high-contrast light theme */
+button:disabled {
+  background-color: #FAF6F0 !important;
+  border-color: #E2E8F0 !important;
+  color: #94A3B8 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+
+/* ==========================================
+   DOCTORAL MANUSCRIPT TYPOGRAPHY & ZEN MODE
+   ========================================== */
+
+.manuscript-paper {
+  background-color: #FFFFFF;
+  color: #1A365D;
+  max-width: 850px;
+  margin: 0 auto;
+  padding: 3rem 4rem;
+  box-shadow: 0 10px 30px -5px rgba(26, 54, 93, 0.08), 0 4px 10px -2px rgba(26, 54, 93, 0.04);
+  border-radius: 8px;
+  border: 1px solid #E2E8F0;
+  transition: all 0.3s ease;
+}
+
+@media (max-width: 640px) {
+  .manuscript-paper {
+    padding: 1.5rem 1.5rem;
+  }
+}
+
+.manuscript-body {
+  font-family: var(--font-serif);
+  font-size: 1.125rem; /* 18px */
+  line-height: 1.85;
+  color: #2D3748;
+  letter-spacing: -0.01em;
+}
+
+.manuscript-body p {
+  margin-bottom: 1.5rem;
+  text-indent: 2rem; /* Academic paragraph indent */
+}
+
+/* Zen Mode Overlay */
+.zen-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 50 !important;
+  background-color: #F8FAFC !important;
+  overflow-y: auto !important;
+  padding: 2rem 1rem !important;
 }

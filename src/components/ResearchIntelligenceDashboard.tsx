@@ -3,7 +3,7 @@ import { PaperProject, WORKFLOW_PHASES } from "../types";
 import { 
   Folder, Play, Search, Bell, Activity, PlusCircle, CheckCircle, 
   Clock, TrendingUp, AlertCircle, DollarSign, Cpu, FileText, 
-  ArrowRight, ShieldCheck, HelpCircle, Star
+  ArrowRight, ShieldCheck, HelpCircle, Star, Trash2, BookOpen, Copy, ChevronRight, X
 } from "lucide-react";
 
 interface ResearchIntelligenceDashboardProps {
@@ -11,7 +11,8 @@ interface ResearchIntelligenceDashboardProps {
   projects: PaperProject[];
   onSelectProject: (projectId: string) => void;
   onCreateProject: () => void;
-  onNavigateToPhase: (phaseId: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I") => void;
+  onDeleteProject: (projectId: string) => void;
+  onNavigateToPhase: (phaseId: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "G2" | "H" | "I") => void;
 }
 
 export default function ResearchIntelligenceDashboard({
@@ -19,9 +20,12 @@ export default function ResearchIntelligenceDashboard({
   projects,
   onSelectProject,
   onCreateProject,
+  onDeleteProject,
   onNavigateToPhase,
 }: ResearchIntelligenceDashboardProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [citationSearch, setCitationSearch] = useState("");
   const [notifications, setNotifications] = useState([
     { id: 1, text: "Vedic Database sync complete. 12 new constructs cached.", time: "10 mins ago", type: "success" },
     { id: 2, text: "Draft check: 'Literature Review' APA citation audit completed.", time: "1 hour ago", type: "info" },
@@ -130,6 +134,15 @@ export default function ResearchIntelligenceDashboard({
               className="pl-9 pr-4 py-2 border border-[#E2E8F0] rounded-xl text-xs w-[240px] focus:outline-none focus:border-[#C08A3E] font-sans"
             />
           </div>
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className={`px-3 py-2 border rounded-xl text-xs font-mono font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all ${
+              sidebarOpen ? "bg-[#C08A3E] text-white border-[#C08A3E]" : "bg-white border-[#E2E8F0] text-[#1A365D] hover:bg-gray-50"
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            {sidebarOpen ? "Close Vault" : "Citations Vault"}
+          </button>
           <button 
             onClick={onCreateProject}
             className="px-4 py-2 bg-[#1A365D] hover:bg-[#122847] text-white border border-[#1A365D] rounded-xl text-xs font-mono font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
@@ -140,8 +153,11 @@ export default function ResearchIntelligenceDashboard({
         </div>
       </div>
 
-      {/* Grid of Key Analytical Metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+      {/* Main Split-Pane Container */}
+      <div className="flex gap-6 items-start">
+        <div className="flex-1 space-y-6 min-w-0 transition-all duration-300">
+          {/* Grid of Key Analytical Metrics */}
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 shadow-sm">
           <span className="text-[10px] font-mono font-bold text-[#8C887F] uppercase block">Total Papers</span>
           <span className="text-2xl font-serif font-bold text-[#1A365D] block mt-1">{totalProjects}</span>
@@ -214,9 +230,18 @@ export default function ResearchIntelligenceDashboard({
                           <span className="text-[9px] font-mono bg-[#1A365D]/10 text-[#1A365D] px-2 py-0.5 rounded-full font-bold uppercase">
                             {p.field.split(" ")[0] || "General"}
                           </span>
+                        <div className="flex items-center gap-2">
                           <span className="text-[9px] font-mono text-gray-400">
                             ID: {p.id.substring(0, 8)}
                           </span>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); onDeleteProject(p.id); }}
+                            className="p-1 rounded-md hover:bg-red-50 text-gray-300 hover:text-red-500 transition-all cursor-pointer"
+                            title="Delete workspace"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                         </div>
                         <h4 className="text-xs font-bold text-[#1A365D] line-clamp-2 font-display">{p.title || "Untitled Dissertation Project"}</h4>
                         <div className="text-[10px] text-gray-500 flex items-center gap-2">
@@ -413,7 +438,89 @@ export default function ResearchIntelligenceDashboard({
             )}
           </div>
         </div>
+      </div>
+      </div>
 
+      {/* Right Split-Pane: Live Citation & Construct Vault */}
+      {sidebarOpen && (
+        <div className="w-[360px] border border-[#E2E8F0] bg-[#FAF9F6] rounded-2xl flex flex-col shrink-0 shadow-sm overflow-hidden sticky top-6 max-h-[calc(100vh-120px)] animate-fade-in">
+          <div className="p-4 border-b border-[#E2E8F0] bg-white flex items-center justify-between">
+            <span className="text-xs font-mono font-bold uppercase text-[#1A365D] tracking-wider flex items-center gap-1.5">
+              <BookOpen className="w-4 h-4 text-[#C08A3E]" />
+              Cached Vault Citations
+            </span>
+            <button
+              onClick={() => setSidebarOpen(false)}
+              className="text-gray-400 hover:text-[#1A365D] cursor-pointer p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3 border-b border-[#E2E8F0] bg-white/50">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Filter cached bibtex / authors..."
+                value={citationSearch}
+                onChange={(e) => setCitationSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 bg-white border border-[#CBD5E1] rounded-lg text-xs focus:outline-none focus:border-[#C08A3E] font-sans"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+            {[
+              {
+                id: "1",
+                type: "Empirical Study",
+                ref: "Smith, J. A., & Doe, R. B. (2026). AI frameworks in doctoral research workflows: An empirical baseline. Journal of Academic Informatics, 14(2), 112-128.",
+                inText: "(Smith & Doe, 2026)"
+              },
+              {
+                id: "2",
+                type: "Methodology",
+                ref: "Vedic Construct Mapping Consortium. (2025). High-density semantic retrieval for qualitative coding protocols. Oxford University Press.",
+                inText: "(Vedic Consortium, 2025)"
+              },
+              {
+                id: "3",
+                type: "Theoretical Framework",
+                ref: "Johnson, K. L. (2024). Grounding doctoral dissertations in generative AI compliance models. Educational Review, 40(4), 401-419.",
+                inText: "(Johnson, 2024)"
+              }
+            ]
+              .filter(item => item.ref.toLowerCase().includes(citationSearch.toLowerCase()) || item.type.toLowerCase().includes(citationSearch.toLowerCase()))
+              .map((item) => (
+                <div key={item.id} className="bg-white p-3.5 rounded-xl border border-[#E2E8F0] shadow-2xs space-y-2 hover:border-[#C08A3E]/40 transition-all group">
+                  <div className="flex justify-between items-start">
+                    <span className="text-[10px] font-mono font-bold text-[#C08A3E] bg-[#C08A3E]/10 px-2 py-0.5 rounded">
+                      {item.type}
+                    </span>
+                    <button 
+                      onClick={() => {
+                        navigator.clipboard.writeText(item.inText);
+                        alert(`Copied parenthetical citation: ${item.inText}`);
+                      }}
+                      title="Copy Parenthetical Citation" 
+                      className="text-gray-400 hover:text-[#1A365D] cursor-pointer group-hover:text-[#C08A3E] transition-colors"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-xs font-serif text-[#1A365D] leading-snug">
+                    {item.ref}
+                  </p>
+                  <div className="bg-[#F8FAFC] p-2 rounded border border-[#F1F5F9] font-mono text-[10px] text-gray-600 flex justify-between items-center">
+                    <span>{item.inText}</span>
+                    <span className="text-[9px] text-gray-400 uppercase">APA 7th</span>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

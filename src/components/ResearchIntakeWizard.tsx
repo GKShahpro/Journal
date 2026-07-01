@@ -16,13 +16,15 @@ interface ResearchIntakeWizardProps {
   updateProject: (fields: Partial<PaperProject>) => void;
   onNext: () => void;
   intakeProgress: number;
+  onOpenVault?: () => void;
 }
 
 export default function ResearchIntakeWizard({
   project,
   updateProject,
   onNext,
-  intakeProgress
+  intakeProgress,
+  onOpenVault
 }: ResearchIntakeWizardProps) {
   const [error, setError] = useState<string | null>(null);
   const [blueprintLoading, setBlueprintLoading] = useState(false);
@@ -48,6 +50,22 @@ export default function ResearchIntakeWizard({
       
       const titleLower = project.title.toLowerCase();
       if (
+        titleLower.includes("westphalia") ||
+        titleLower.includes("rta") ||
+        titleLower.includes("dhamma") ||
+        titleLower.includes("international order") ||
+        titleLower.includes("international relations")
+      ) {
+        blueprint = {
+          objectives: "1. To examine the ontological limitations of the Westphalian sovereign-state model in addressing contemporary global crises.\n2. To reconstruct the classical Indian concepts of Rta (cosmic order) and Dhamma (moral duty/righteousness) as alternative metaphysical foundations for international relations.\n3. To formulate a comparative framework bridging non-Western relational ontologies with standard Western pluralist and constructivist IR theories.",
+          researchQuestions: "1. How do the concepts of Rta and Dhamma challenge the Westphalian assumption of anarchy and absolute sovereignty?\n2. In what ways can a dharmic relational ontology offer more resilient, moral-cosmic frameworks for global cooperation and ecological governance?",
+          methodology: "Theoretical-conceptual hermeneutics drawing on textual analysis of classical Sanskrit and Pali texts (such as the Rigveda, major Upanishads, and Buddhist suttas) paired with comparative analysis of contemporary critical IR theory.",
+          field: "International Relations, Philosophy of International Law, non-Western IR Theory, Indian Philosophy",
+          keywords: "Beyond Westphalia, Rta, Dhamma, Relational Ontology, International Order, non-Western IR",
+          researchGap: "Modern international relations theory is overwhelmingly dominated by the Westphalian ontology of sovereign anarchy, leaving cosmic-moral and relational frameworks like Rta and Dhamma virtually unexamined in global governance literature.",
+          articleType: "Theoretical/Conceptual"
+        };
+      } else if (
         titleLower.includes("vedic") ||
         titleLower.includes("dharmic") ||
         titleLower.includes("governance") ||
@@ -153,6 +171,42 @@ export default function ResearchIntakeWizard({
   const [methodologyLoading, setMethodologyLoading] = useState(false);
   const [methodologyAdvice, setMethodologyAdvice] = useState<{ methodology: string; confidence: string; rationale: string } | null>(null);
 
+  const updateAuthorField = (updates: Partial<PaperProject>) => {
+    const nextState = {
+      ...project,
+      ...updates
+    };
+    
+    // Compile authorDetails string
+    const parts = [];
+    if (nextState.authorName) {
+      let authStr = nextState.authorName;
+      if (nextState.orcidId) authStr += ` (ORCID: ${nextState.orcidId})`;
+      parts.push(authStr);
+    }
+    if (nextState.authorAffiliation) {
+      parts.push(`[Affiliation: ${nextState.authorAffiliation}]`);
+    }
+    if (nextState.authorEmail) {
+      parts.push(`[Email: ${nextState.authorEmail}]`);
+    }
+    
+    if (nextState.coAuthorName) {
+      let coStr = nextState.coAuthorName;
+      if (nextState.coAuthorOrcidId) coStr += ` (ORCID: ${nextState.coAuthorOrcidId})`;
+      parts.push(`Co-Author: ${coStr}`);
+      if (nextState.coAuthorAffiliation) {
+        parts.push(`[Co-Author Affiliation: ${nextState.coAuthorAffiliation}]`);
+      }
+      if (nextState.coAuthorEmail) {
+        parts.push(`[Co-Author Email: ${nextState.coAuthorEmail}]`);
+      }
+    }
+    
+    nextState.authorDetails = parts.join(" - ") || "";
+    updateProject(nextState);
+  };
+
   // Preset loader
   const loadPreset = () => {
     updateProject({
@@ -167,7 +221,15 @@ export default function ResearchIntakeWizard({
       articleType: "Theoretical/Conceptual",
       dissertationMaterials: "Chapter 3: Philosophical Roots of Dharmic Stewardship. Notes that wealth is an instrument of social preservation (Lokasangraha) and ownership is a sacred trust (Isavasya). Extracted over fifteen primary citations on welfare economics of Kautilya.",
       styleAspiration: "Rigorous Sanskrit-grounded hermeneutic analysis with precise Western academic philosophy comparisons. Avoid any dry, mechanical writing.",
-      authorDetails: "Dr. Govinda Kumar Shah, PhD in International Relations and Diplomacy (Tribhuvan University, Nepal) - Independent Scholar",
+      authorName: "",
+      orcidId: "",
+      authorAffiliation: "",
+      authorEmail: "",
+      coAuthorName: "",
+      coAuthorOrcidId: "",
+      coAuthorAffiliation: "",
+      coAuthorEmail: "",
+      authorDetails: "",
     });
     setError(null);
   };
@@ -262,7 +324,13 @@ export default function ResearchIntakeWizard({
         "2. To evaluate structural challenges and implementation barriers.",
         "3. To recommend policy adjustments or operational solutions based on analysis."
       ];
-      if (lower.includes("vedic") || lower.includes("dharmic") || lower.includes("governance") || lower.includes("ethics")) {
+      if (lower.includes("westphalia") || lower.includes("rta") || lower.includes("dhamma") || lower.includes("international order") || lower.includes("international relations")) {
+        fallbackObjs = [
+          "1. To examine the ontological limitations of the Westphalian sovereign-state model in addressing contemporary global crises.",
+          "2. To reconstruct the classical Indian concepts of Rta (cosmic order) and Dhamma (moral duty/righteousness) as alternative metaphysical foundations for international relations.",
+          "3. To formulate a comparative framework bridging non-Western relational ontologies with standard Western pluralist and constructivist IR theories."
+        ];
+      } else if (lower.includes("vedic") || lower.includes("dharmic") || lower.includes("governance") || lower.includes("ethics")) {
         fallbackObjs = [
           "1. To analyze classical Indian ethical paradigms and Vedic governance models.",
           "2. To evaluate modern CSR standards by integrating dharmic stewardship constructs.",
@@ -325,7 +393,13 @@ export default function ResearchIntakeWizard({
         confidence: "Medium",
         rationale: "Selected local fallback based on general interdisciplinary research."
       };
-      if (lower.includes("vedic") || lower.includes("dharmic") || lower.includes("governance") || lower.includes("ethics")) {
+      if (lower.includes("westphalia") || lower.includes("rta") || lower.includes("dhamma") || lower.includes("international order") || lower.includes("international relations")) {
+        fallbackMeth = {
+          methodology: "Theoretical-conceptual hermeneutics drawing on textual analysis of classical Sanskrit and Pali texts paired with comparative analysis of contemporary critical IR theory.",
+          confidence: "High",
+          rationale: "Selected local fallback based on Rta, Dhamma, and non-Western IR frameworks."
+        };
+      } else if (lower.includes("vedic") || lower.includes("dharmic") || lower.includes("governance") || lower.includes("ethics")) {
         fallbackMeth = {
           methodology: "Theoretical-conceptual analysis drawing on textual hermeneutics of classical Sanskrit texts paired with comparative policy analysis.",
           confidence: "High",
@@ -817,6 +891,132 @@ export default function ResearchIntakeWizard({
               />
             </div>
           </div>
+ 
+          {/* Card Block: Author & Submission Metadata */}
+          <div className="p-5 bg-[#FAF8F5] border border-[#E5E7EB] rounded-2xl space-y-4">
+            <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-[#1A365D] flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+              Author & Submission Metadata
+            </h4>
+            
+            {/* Primary Author Metadata */}
+            <div className="space-y-3">
+              <span className="block text-[10px] font-mono text-[#8C887F] uppercase font-bold">Primary Author Details</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Author Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="e.g. Dr. Jane Doe"
+                    value={project.authorName || ""}
+                    onChange={(e) => updateAuthorField({ authorName: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    ORCID iD (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="0000-0002-4190-3882"
+                    value={project.orcidId || ""}
+                    onChange={(e) => updateAuthorField({ orcidId: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Institutional Affiliation *
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="e.g. Department of Philosophy, Oxford University"
+                    value={project.authorAffiliation || ""}
+                    onChange={(e) => updateAuthorField({ authorAffiliation: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Corresponding Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="e.g. doc.govinda@gmail.com"
+                    value={project.authorEmail || ""}
+                    onChange={(e) => updateAuthorField({ authorEmail: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-[#E5E7EB] my-3"></div>
+
+            {/* Co-Author Metadata (Optional) */}
+            <div className="space-y-3">
+              <span className="block text-[10px] font-mono text-[#8C887F] uppercase font-bold">Co-Author Details (Optional)</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Co-Author Full Name
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="Dr. Ram Chandra Bhatta"
+                    value={project.coAuthorName || ""}
+                    onChange={(e) => updateAuthorField({ coAuthorName: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Co-Author ORCID iD
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="0000-0003-1234-5678"
+                    value={project.coAuthorOrcidId || ""}
+                    onChange={(e) => updateAuthorField({ coAuthorOrcidId: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Co-Author Affiliation
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="e.g. Department of Philosophy, Oxford University"
+                    value={project.coAuthorAffiliation || ""}
+                    onChange={(e) => updateAuthorField({ coAuthorAffiliation: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[9px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                    Co-Author Email
+                  </label>
+                  <input
+                    type="email"
+                    className="w-full p-2.5 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D]"
+                    placeholder="ram.bhatta@tribhuvan.edu.np"
+                    value={project.coAuthorEmail || ""}
+                    onChange={(e) => updateAuthorField({ coAuthorEmail: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
 
           {/* Row: Dissertation Materials */}
           <div className="p-5 bg-[#FAF8F5] border border-[#E5E7EB] rounded-2xl space-y-3">
@@ -825,8 +1025,39 @@ export default function ResearchIntakeWizard({
               PhD Thesis Grounding & Scriptural Mandates
             </h4>
             <p className="text-[11px] text-[#6B665E] leading-relaxed font-sans">
-              All literature review and drafting co-agents are explicitly configured to build upon **Dr. Govinda Kumar Shah's** doctoral dissertation (<em>Tribhuvan University, Nepal</em>). It prioritizes Sanskrit-grounded hermeneutical indexing and Kautilyan statecraft/Vedic trusteeship as the foundational parameters, injecting authentic historical references throughout the workbench.
+              All literature review and drafting co-agents are dynamically configured to build upon your uploaded doctoral dissertation or manuscript in the **Knowledge Vault**. The system prioritizes exact source grounding and domain-specific indexing to inject authentic citations throughout the workbench.
             </p>
+
+            {onOpenVault && (
+              <div className="flex items-center justify-between p-3.5 bg-white border border-[#E5E7EB] rounded-xl shadow-sm">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-[#1A365D] flex items-center gap-2">
+                      Knowledge Vault Primary Documents
+                      {project.knowledgeVault?.files?.some((f: any) => f.isActive && f.status === 'ready') ? (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-100 text-emerald-800 font-bold">GROUNDED</span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-amber-100 text-amber-800 font-bold">NOT UPLOADED</span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[#6B665E]">
+                      {project.knowledgeVault?.files?.filter((f: any) => f.isActive && f.status === 'ready').length || 0} active thesis/manuscript files indexed for automated RAG citation
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenVault}
+                  className="px-3.5 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-medium text-xs rounded-lg shadow-sm transition-all shrink-0 cursor-pointer flex items-center gap-1.5"
+                >
+                  Upload / Manage Vault →
+                </button>
+              </div>
+            )}
+
             <textarea
               rows={2}
               className="w-full p-3 text-xs bg-white border border-[#E5E7EB] rounded-lg focus:outline-none text-[#1A365D] font-mono"

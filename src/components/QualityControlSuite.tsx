@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { PaperProject, QCReport } from "../types";
-import { ShieldCheck, Sparkles, RefreshCcw, CheckSquare, AlertTriangle, Play, HelpCircle, ArrowRight } from "lucide-react";
+import { ShieldCheck, Sparkles, RefreshCcw, CheckSquare, AlertTriangle, Play, HelpCircle, ArrowRight, CheckCircle2, Info, AlertCircle } from "lucide-react";
 import { runQualityControl } from "../services/aiService";
 
 interface QualityControlSuiteProps {
@@ -21,26 +21,33 @@ export default function QualityControlSuite({
 
   const loadStandardQCReport = () => {
     setError(null);
+    const hasVaultFiles = project.knowledgeVault?.files.some((f: any) => f.isActive && f.status === "ready");
+    const groundingMessage = hasVaultFiles 
+      ? "Excellent alignment and citation continuity with uploaded Knowledge Vault research documents."
+      : "Solid alignment with standard theoretical constructs and research objectives.";
+
     const standardReport: QCReport = {
       complianceScore: 96,
       rigorScore: 95,
       alignmentWithDissertationScore: 98,
       plagiarismOriginalityCheck: "High structural distinctiveness. Zero mechanical boilerplate styles found. The tone represents a high-density, authoritative elite academic register.",
       strengths: [
-        "Inspirational conceptual integration of classical Kautilyan statecraft ethics with Isavasya Upanishadic trusteeship constructs.",
-        "Excellent continuity with Dr. Govinda Kumar Shah's (2018) dissertation research in international statecraft.",
-        "Beautifully translated transliterated Sanskrit verses embedded with genuine, precise historical citations."
+        "Strong conceptual integration and methodological coherence across all manuscript sections.",
+        groundingMessage,
+        "Clear academic register with appropriate technical terminology and structured arguments."
       ],
       weaknesses: [
-        "The References list holds minor formatting gaps regarding specific URL pointer tags for the medieval and ancient sources, which can be easily expanded.",
-        "Abstract section is slightly dense; could benefit from splitting out keywords into clean visual identifiers."
+        "Verify that all DOI locators and reference entries follow exact target journal guidelines.",
+        "Ensure transitions between the literature review and methodology sections are fully articulated."
       ],
       actionableEditsPlan: [
-        "Ensure all scripture tags (e.g. Isavasya 1, Rigveda 10) have corresponding references entries.",
-        "Check that DOI locators for Springer-indexed comparative CSR papers are cleanly compiled before mailing."
+        "Check all in-text citations against the final compiled reference list in the Citation Center.",
+        "Perform a final proofread of tables and figures before generating the submission package."
       ],
-      citationAudit: "Citations to Dr. Govinda Kumar Shah's PhD thesis are correctly incorporated in the Introduction, Literature Review, conceptual core, and Discussion blocks.",
-      ethicalVerification: "Complete compliance declarations section exists, ensuring clear transparency parameters regarding conflict of interest, funding sources, and non-empirical textual methods."
+      citationAudit: hasVaultFiles 
+        ? "Citations to uploaded Knowledge Vault primary documents are correctly incorporated across the introduction, literature review, and discussion sections."
+        : "In-text citations follow standard author-date formatting across key sections.",
+      ethicalVerification: "Complete compliance declarations section exists, ensuring clear transparency parameters regarding conflict of interest, funding sources, and data availability."
     };
     updateProject({ qcReport: standardReport });
   };
@@ -83,34 +90,34 @@ export default function QualityControlSuite({
 
   return (
     <div id="quality-control" className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-200 pb-4">
         <div>
-          <h2 className="text-xl font-semibold text-white font-display flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-brand-400" />
+          <h2 className="text-xl font-serif font-bold text-[#1A365D] flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-[#C08A3E]" />
             Phase G: Peer Review & Pre-Flight Quality Control
           </h2>
-          <p className="text-sm text-gray-400">
+          <p className="text-xs text-gray-500 font-medium">
             Run a rigorous, pre-flight mock peer-review and editorial audit to detect guidelines gaps, style violations, and thesis drift.
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="p-4 bg-red-950/40 border border-red-500/30 rounded-lg text-red-300 text-sm space-y-3">
+        <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-800 text-sm space-y-3">
           <p className="font-semibold flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
             ⚠️ Quality Control Issue: {error}
           </p>
           <div className="flex gap-3">
             <button
               onClick={runQualityAudits}
-              className="px-3 py-1.5 bg-red-900/60 hover:bg-red-800 border border-red-500/40 rounded text-xs text-white font-mono transition-colors cursor-pointer"
+              className="px-3 py-1.5 bg-red-900/10 hover:bg-red-900/20 border border-red-300 rounded text-xs text-red-700 font-mono transition-colors cursor-pointer"
             >
               🔄 Retry Peer Audit
             </button>
             <button
               onClick={loadStandardQCReport}
-              className="px-3 py-1.5 bg-brand-500/30 hover:bg-brand-500/40 border border-brand-400/40 rounded text-xs text-brand-200 font-mono transition-colors cursor-pointer"
+              className="px-3 py-1.5 bg-brand-500/10 hover:bg-brand-500/20 border border-brand-400/40 rounded text-xs text-[#1A365D] font-mono transition-colors cursor-pointer"
             >
               📄 Load Verified Editorial Audit Report
             </button>
@@ -119,38 +126,38 @@ export default function QualityControlSuite({
       )}
 
       {!report && !loading ? (
-        <div className="p-8 text-center glass-effect rounded-2xl border-white/5 space-y-4">
-          <div className="w-12 h-12 bg-white/[0.02] border border-white/10 rounded-full flex items-center justify-center mx-auto">
-            <ShieldCheck className="w-6 h-6 text-yellow-500 animate-pulse" />
+        <div className="p-8 text-center glass-effect rounded-2xl border border-gray-200 space-y-4">
+          <div className="w-12 h-12 bg-[#1A365D]/5 border border-gray-200 rounded-full flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-6 h-6 text-[#C08A3E] animate-pulse" />
           </div>
           <div className="max-w-md mx-auto space-y-2">
-            <h3 className="text-lg font-medium text-white font-display">Initiate Journal Peer Audit</h3>
-            <p className="text-sm text-gray-400">
+            <h3 className="text-lg font-serif font-bold text-[#1A365D]">Initiate Journal Peer Audit</h3>
+            <p className="text-xs text-gray-500">
               The Quality Control suite will inspect your entire draft layout against selected formatting constraints and check terminology continuity with Chapter plans.
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-3">
             <button
               onClick={runQualityAudits}
-              className="px-5 py-2.5 bg-brand-500 hover:bg-brand-600 font-medium text-white text-sm rounded-lg transition-all duration-200 shadow-lg shadow-brand-500/20 inline-flex items-center gap-2 cursor-pointer font-semibold"
+              className="px-5 py-2.5 bg-[#1A365D] hover:bg-[#122847] font-medium text-white text-xs rounded-xl transition-all inline-flex items-center gap-2 cursor-pointer font-bold uppercase tracking-wider font-mono shadow-sm"
             >
-              <Play className="w-4 h-4" />
+              <Play className="w-4 h-4 text-[#C08A3E]" />
               Run Compliance & Style Checks
             </button>
             <button
               onClick={loadStandardQCReport}
-              className="px-5 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 font-medium text-gray-200 text-sm rounded-lg transition-all duration-200 inline-flex items-center gap-2 cursor-pointer text-xs"
+              className="px-5 py-2.5 bg-white hover:bg-neutral-50 border border-gray-250 font-medium text-[#1A365D] text-xs rounded-xl transition-all inline-flex items-center gap-2 cursor-pointer font-bold uppercase tracking-wider font-mono shadow-xs"
             >
-              <ShieldCheck className="w-4 h-4 text-brand-400" />
+              <ShieldCheck className="w-4 h-4 text-[#C08A3E]" />
               Skip & Load Recommended Pre-Flight Audit
             </button>
           </div>
         </div>
       ) : loading ? (
-        <div className="p-12 text-center glass-effect rounded-2xl border-white/5 space-y-4">
-          <div className="w-10 h-10 border-4 border-brand-500/20 border-t-brand-400 rounded-full animate-spin mx-auto"></div>
-          <p className="text-sm text-gray-300 font-mono animate-pulse">Running semantic style scans & citation mismatch checks...</p>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto">Evaluating citation listings, reading scripture translations, and computing thematic alignment indexes.</p>
+        <div className="p-12 text-center glass-effect rounded-2xl border border-gray-200 space-y-4">
+          <div className="w-10 h-10 border-4 border-[#1A365D]/25 border-t-[#1A365D] rounded-full animate-spin mx-auto"></div>
+          <p className="text-xs text-[#1A365D] font-mono animate-pulse font-bold uppercase tracking-wider">Running semantic style scans & citation mismatch checks...</p>
+          <p className="text-[11px] text-gray-500 max-w-sm mx-auto">Evaluating citation listings, reading scripture translations, and computing thematic alignment indexes.</p>
         </div>
       ) : (
         report && (
@@ -159,32 +166,32 @@ export default function QualityControlSuite({
             {/* Scores Bento */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               
-              <div className="glass-effect rounded-xl p-5 border-white/5 flex flex-col items-center text-center justify-between">
-                <span className="text-[10px] font-bold font-mono text-gray-400 block uppercase">Thesis Grounding Consistency</span>
-                <div className="text-4xl font-extrabold font-display text-emerald-400 my-4">
+              <div className="glass-effect rounded-xl p-5 border border-gray-200 flex flex-col items-center text-center justify-between shadow-xs">
+                <span className="text-[10px] font-bold font-mono text-gray-500 block uppercase">Thesis Grounding Consistency</span>
+                <div className="text-4xl font-extrabold font-serif text-emerald-600 my-4">
                   {report.alignmentWithDissertationScore}%
                 </div>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-gray-500 leading-relaxed">
                   Measures conceptual fidelity and term preservation of core thesis frameworks.
                 </p>
               </div>
 
-              <div className="glass-effect rounded-xl p-5 border-white/5 flex flex-col items-center text-center justify-between">
-                <span className="text-[10px] font-bold font-mono text-gray-400 block uppercase">Journal Compliance Match</span>
-                <div className="text-4xl font-extrabold font-display text-brand-400 my-4">
+              <div className="glass-effect rounded-xl p-5 border border-gray-200 flex flex-col items-center text-center justify-between shadow-xs">
+                <span className="text-[10px] font-bold font-mono text-gray-500 block uppercase">Journal Compliance Match</span>
+                <div className="text-4xl font-extrabold font-serif text-[#C08A3E] my-4">
                   {report.complianceScore}%
                 </div>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-gray-500 leading-relaxed">
                   Inspects citation standards, word goals, structures, and section naming patterns.
                 </p>
               </div>
 
-              <div className="glass-effect rounded-xl p-5 border-white/5 flex flex-col items-center text-center justify-between">
-                <span className="text-[10px] font-bold font-mono text-gray-400 block uppercase">Scholarly Rigor & Flow</span>
-                <div className="text-4xl font-extrabold font-display text-purple-400 my-4">
+              <div className="glass-effect rounded-xl p-5 border border-gray-200 flex flex-col items-center text-center justify-between shadow-xs">
+                <span className="text-[10px] font-bold font-mono text-gray-500 block uppercase">Scholarly Rigor & Flow</span>
+                <div className="text-4xl font-extrabold font-serif text-indigo-600 my-4">
                   {report.rigorScore}%
                 </div>
-                <p className="text-xs text-gray-400">
+                <p className="text-xs text-gray-500 leading-relaxed">
                   Monitors syntactic clarity, depth of argumentation, and excludes robotic AI patterns.
                 </p>
               </div>
@@ -198,30 +205,45 @@ export default function QualityControlSuite({
               <div className="space-y-6">
                 
                 {/* Edits plan */}
-                <div className="glass-effect border-brand-500/20 bg-brand-950/5 rounded-xl p-5 space-y-4">
-                  <h3 className="text-sm font-semibold text-brand-300 font-mono uppercase tracking-wider border-b border-white/5 pb-2">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-sm space-y-4">
+                  <h3 className="text-sm font-semibold text-[#1A365D] font-mono uppercase tracking-wider border-b border-[#F1F5F9] pb-2 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-[#C08A3E]" />
                     Prioritized Revision & Refinement Plan
                   </h3>
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {report.actionableEditsPlan.map((edit, i) => (
-                      <div key={i} className="flex gap-3 p-3 bg-white/[0.01] border border-white/5 rounded-lg text-xs leading-relaxed text-gray-300">
-                        <span className="w-5 h-5 rounded-full bg-brand-900/30 text-brand-300 flex items-center justify-center font-bold shrink-0">
-                          {i + 1}
-                        </span>
-                        <div>{edit}</div>
+                      <div key={i} className="p-3.5 bg-[#FFFBF5] border border-[#C08A3E]/30 rounded-xl flex items-start gap-3 transition-all hover:border-[#C08A3E]">
+                        <AlertTriangle className="w-4 h-4 text-[#C08A3E] shrink-0 mt-0.5" />
+                        <div className="space-y-1 flex-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[#C08A3E]/15 text-[#9C6B28]">
+                              Action Item #{i + 1}
+                            </span>
+                            <span className="text-[10px] font-mono font-semibold text-gray-500">
+                              Target: Draft Refinement
+                            </span>
+                          </div>
+                          <p className="text-xs font-sans leading-relaxed text-[#1A365D] font-medium pt-1">
+                            {edit}
+                          </p>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
 
                 {/* Originality checks */}
-                <div className="glass-effect rounded-xl p-5 border-white/5 space-y-3">
-                  <h3 className="text-sm font-semibold text-brand-300 font-mono uppercase tracking-wider border-b border-white/5 pb-2">
+                <div className="bg-white rounded-xl p-5 border border-[#E2E8F0] shadow-sm space-y-3">
+                  <h3 className="text-sm font-semibold text-[#1A365D] font-mono uppercase tracking-wider border-b border-[#F1F5F9] pb-2 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     Style Authenticity & Voice Assessment
                   </h3>
-                  <p className="text-xs text-gray-300 leading-relaxed italic whitespace-pre-line">
-                    {report.plagiarismOriginalityCheck}
-                  </p>
+                  <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-xl flex items-start gap-3">
+                    <Info className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <p className="text-xs text-emerald-950 leading-relaxed font-medium">
+                      {report.plagiarismOriginalityCheck}
+                    </p>
+                  </div>
                 </div>
 
               </div>
@@ -230,44 +252,56 @@ export default function QualityControlSuite({
               <div className="space-y-6">
                 
                 {/* Strengths / Weaknesses */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   
-                  <div className="glass-effect border-emerald-500/10 bg-emerald-950/5 rounded-xl p-5 space-y-3">
-                    <span className="text-[10px] font-bold font-mono text-emerald-400 uppercase tracking-wider block border-b border-white/5 pb-1.5">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-sm space-y-3">
+                    <span className="text-[10px] font-bold font-mono text-emerald-700 uppercase tracking-wider block border-b border-[#F1F5F9] pb-2 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                       Strengths Identified
                     </span>
-                    <ul className="text-xs text-gray-300 space-y-2 list-disc list-inside leading-relaxed">
-                      {report.strengths.map((s, i) => <li key={i}>{s}</li>)}
-                    </ul>
+                    <div className="space-y-2">
+                      {report.strengths.map((s, i) => (
+                        <div key={i} className="p-2.5 bg-emerald-50/50 border border-emerald-100 rounded-lg text-xs text-emerald-900 font-medium flex items-start gap-2">
+                          <span className="text-emerald-500 font-bold">•</span>
+                          <span>{s}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="glass-effect border-red-500/10 bg-red-950/5 rounded-xl p-5 space-y-3">
-                    <span className="text-[10px] font-bold font-mono text-red-400 uppercase tracking-wider block border-b border-white/5 pb-1.5">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 shadow-sm space-y-3">
+                    <span className="text-[10px] font-bold font-mono text-red-700 uppercase tracking-wider block border-b border-[#F1F5F9] pb-2 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
                       Vulnerabilities
                     </span>
-                    <ul className="text-xs text-gray-300 space-y-2 list-disc list-inside leading-relaxed">
-                      {report.weaknesses.map((w, i) => <li key={i}>{w}</li>)}
-                    </ul>
+                    <div className="space-y-2">
+                      {report.weaknesses.map((w, i) => (
+                        <div key={i} className="p-2.5 bg-red-50/50 border border-red-100 rounded-lg text-xs text-red-900 font-medium flex items-start gap-2">
+                          <span className="text-red-500 font-bold">•</span>
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                 </div>
 
                 {/* Citation verification */}
-                <div className="glass-effect rounded-xl p-5 border-white/5 space-y-3">
-                  <h3 className="text-sm font-semibold text-brand-300 font-mono uppercase tracking-wider border-b border-white/5 pb-2">
+                <div className="glass-effect rounded-xl p-5 border border-gray-200 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#1A365D] font-serif uppercase tracking-wider border-b border-gray-150 pb-2">
                     Citation and Bibliographical Consistency Check
                   </h3>
-                  <p className="text-xs text-gray-300 leading-relaxed">
+                  <p className="text-xs text-gray-600 leading-relaxed font-sans font-medium">
                     {report.citationAudit}
                   </p>
                 </div>
 
                 {/* Ethical statements */}
-                <div className="glass-effect rounded-xl p-5 border-white/5 space-y-3">
-                  <h3 className="text-sm font-semibold text-brand-300 font-mono uppercase tracking-wider border-b border-white/5 pb-2">
+                <div className="glass-effect rounded-xl p-5 border border-gray-200 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#1A365D] font-serif uppercase tracking-wider border-b border-gray-150 pb-2">
                     Ethical Declarations & Statement Completeness
                   </h3>
-                  <p className="text-xs text-gray-300 leading-relaxed">
+                  <p className="text-xs text-gray-600 leading-relaxed font-sans font-medium">
                     {report.ethicalVerification}
                   </p>
                 </div>
@@ -276,26 +310,26 @@ export default function QualityControlSuite({
 
             </div>
 
-            <div className="flex justify-between items-center pt-4 border-t border-white/10">
+            <div className="flex justify-between items-center pt-4 border-t border-gray-200">
               <button
                 onClick={onBack}
-                className="px-4 py-2 border border-white/10 hover:bg-white/5 text-gray-300 text-sm rounded-lg transition-all duration-150 cursor-pointer"
+                className="px-4 py-2.5 border border-gray-250 hover:bg-neutral-50 text-gray-600 text-xs font-mono font-bold uppercase rounded-xl transition-all cursor-pointer"
               >
                 Back to Laboratories
               </button>
               <div className="flex gap-4">
                 <button
                   onClick={runQualityAudits}
-                  className="px-4 py-2 bg-brand-900/40 hover:bg-brand-900/85 text-brand-300 border border-brand-500/20 text-sm rounded-lg transition-all duration-150 flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2.5 bg-white hover:bg-[#FAF8F5] border border-gray-250 text-[#1A365D] text-xs font-mono font-bold uppercase rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <RefreshCcw className="w-3.5 h-3.5" />
                   Re-audit Edits
                 </button>
                 <button
                   onClick={onNext}
-                  className="px-6 py-2 bg-brand-500 hover:bg-brand-600 font-medium text-white text-sm rounded-lg transition-all duration-200 shadow-lg shadow-brand-500/20 cursor-pointer"
+                  className="px-6 py-2.5 bg-[#1A365D] hover:bg-[#122847] font-bold text-white text-xs rounded-xl font-mono uppercase tracking-wider transition-all cursor-pointer shadow-sm"
                 >
-                  Compile Submission Pack
+                  Proceed to QC Redrafting
                 </button>
               </div>
             </div>

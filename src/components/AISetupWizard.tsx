@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, Cloud, Server, ChevronRight, CheckCircle2, AlertTriangle, Key, Cpu, Zap, Search, Loader2 } from 'lucide-react';
+import { Shield, Cloud, Server, ChevronRight, ChevronLeft, CheckCircle2, AlertTriangle, Key, Cpu, Zap, Search, Loader2, BookOpen } from 'lucide-react';
 import { PaperProject, AISettings, HealthStatus, AIProviderInfo } from '../types';
 import AIGateway, { AI_PROVIDERS } from '../services/aiGateway';
-import { encryptData } from '../utils/crypto';
+import { encryptData, decryptData } from '../utils/crypto';
 
 interface AISetupWizardProps {
   project: PaperProject;
   updateProject: (fields: Partial<PaperProject>) => void;
-  onComplete: (readiness: 'validated' | 'simulated') => void;
+  onComplete: (readiness: 'validated' | 'simulated', nextChoice: 'vault' | 'skip') => void;
+  onBack?: () => void;
   passcodeHash: string;
 }
 
-export default function AISetupWizard({ project, updateProject, onComplete, passcodeHash }: AISetupWizardProps) {
+export default function AISetupWizard({ project, updateProject, onComplete, onBack, passcodeHash }: AISetupWizardProps) {
   const [step, setStep] = useState(1);
   const [selectedProviders, setSelectedProviders] = useState<string[]>([]);
   const [settings, setSettings] = useState<AISettings>(project.aiSettings || { provider: 'auto', fallbackOrder: [] });
@@ -19,6 +20,32 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
   const [isTesting, setIsTesting] = useState(false);
   const [healthResults, setHealthResults] = useState<Record<string, HealthStatus>>({});
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
+
+  // Check if Gemini key is set on the server via .env on mount
+  useEffect(() => {
+    const checkServerKey = async () => {
+      try {
+        const resp = await fetch("/api/health");
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.geminiKeySet) {
+            // Automatically pre-select Gemini
+            setSelectedProviders(prev => Array.from(new Set([...prev, "gemini"])));
+            
+            // Pre-fill geminiApiKey with "defined_on_server" dummy key
+            const encryptedDummy = encryptData("defined_on_server", passcodeHash);
+            setSettings(prev => ({
+              ...prev,
+              geminiApiKey: encryptedDummy
+            }));
+          }
+        }
+      } catch (e) {
+        console.error("Failed to query health endpoint for fallback key verification:", e);
+      }
+    };
+    checkServerKey();
+  }, [passcodeHash]);
 
   // Step 1: Detect local servers on mount
   useEffect(() => {
@@ -114,8 +141,8 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
   const renderStep1 = () => (
     <div className="space-y-6 animate-fade-in">
       <div className="text-center mb-8">
-        <h2 className="text-3xl font-bold text-white mb-3">Initialize AI Intelligence</h2>
-        <p className="text-slate-400 max-w-2xl mx-auto">
+        <h2 className="text-3xl font-bold font-serif text-[#1A365D] mb-3">Initialize AI Intelligence</h2>
+        <p className="text-[#6B665E] max-w-2xl mx-auto text-sm">
           The Doctoral Assistant requires an AI engine to analyze your dissertation and draft the journal article. 
           Select one or more providers below. We will automatically route requests to the best available model.
         </p>
@@ -124,36 +151,36 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {/* Cloud Providers */}
         <div className="space-y-4">
-          <h3 className="text-xl font-semibold text-white flex items-center gap-2">
-            <Cloud className="text-blue-400" /> Cloud AI Providers
+          <h3 className="text-lg font-serif font-bold text-[#1A365D] flex items-center gap-2">
+            <Cloud className="text-[#C08A3E]" /> Cloud AI Providers
           </h3>
           <div className="grid gap-3">
             {AI_PROVIDERS.filter(p => p.type === 'cloud').map(provider => (
               <div 
                 key={provider.id}
                 onClick={() => handleProviderToggle(provider.id)}
-                className={`relative p-4 rounded-xl border cursor-pointer transition-all duration-300 backdrop-blur-sm ${
+                className={`relative p-4 rounded-xl border cursor-pointer transition-all duration-300 ${
                   selectedProviders.includes(provider.id) 
-                    ? 'bg-blue-500/10 border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.3)]' 
-                    : 'bg-slate-800/40 border-slate-700 hover:border-slate-500 hover:bg-slate-800/80'
+                    ? 'bg-[#1A365D]/5 border-[#1A365D] shadow-sm' 
+                    : 'bg-[#FAF8F5] border-[#E2E8F0] hover:border-[#C08A3E]/30 hover:bg-[#FAF8F5]/50'
                 }`}
               >
                 <div className="flex items-start gap-4">
-                  <div className="text-3xl bg-slate-900 p-2 rounded-lg">{provider.icon}</div>
+                  <div className="text-3xl bg-white border border-[#E2E8F0] p-2 rounded-lg">{provider.icon}</div>
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h4 className="font-semibold text-white">{provider.name}</h4>
+                      <h4 className="font-bold text-[#1A365D] text-sm">{provider.name}</h4>
                       {selectedProviders.includes(provider.id) && (
-                        <CheckCircle2 className="text-blue-500 w-5 h-5 animate-scale-in" />
+                        <CheckCircle2 className="text-[#1A365D] w-5 h-5 animate-scale-in" />
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">{provider.description}</p>
+                    <p className="text-xs text-gray-500 mt-1">{provider.description}</p>
                     <div className="flex gap-2 mt-2">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-700/50 text-slate-300">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
                         {provider.pricingTier === 'free' ? 'Free Tier' : provider.pricingTier === 'freemium' ? 'Freemium' : 'API Key Req'}
                       </span>
                       {provider.id === 'server' && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
                           Recommended
                         </span>
                       )}
@@ -167,8 +194,8 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
 
         {/* Local Servers */}
         <div className="space-y-4">
-          <h3 className="text-xl font-semibold text-white flex items-center gap-2">
-            <Server className="text-emerald-400" /> Local AI Servers
+          <h3 className="text-lg font-serif font-bold text-[#1A365D] flex items-center gap-2">
+            <Server className="text-[#C08A3E]" /> Local AI Servers
           </h3>
           <div className="grid gap-3">
             {AI_PROVIDERS.filter(p => p.type === 'local').map(provider => {
@@ -177,32 +204,32 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
                 <div 
                   key={provider.id}
                   onClick={() => handleProviderToggle(provider.id)}
-                  className={`relative p-4 rounded-xl border cursor-pointer transition-all duration-300 backdrop-blur-sm ${
+                  className={`relative p-4 rounded-xl border cursor-pointer transition-all duration-300 ${
                     selectedProviders.includes(provider.id) 
-                      ? 'bg-emerald-500/10 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]' 
-                      : 'bg-slate-800/40 border-slate-700 hover:border-slate-500 hover:bg-slate-800/80'
+                      ? 'bg-[#1A365D]/5 border-[#1A365D] shadow-sm' 
+                      : 'bg-[#FAF8F5] border-[#E2E8F0] hover:border-[#C08A3E]/30 hover:bg-[#FAF8F5]/50'
                   }`}
                 >
                   <div className="flex items-start gap-4">
-                    <div className="text-3xl bg-slate-900 p-2 rounded-lg">{provider.icon}</div>
+                    <div className="text-3xl bg-white border border-[#E2E8F0] p-2 rounded-lg">{provider.icon}</div>
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-semibold text-white">{provider.name}</h4>
+                        <h4 className="font-bold text-[#1A365D] text-sm">{provider.name}</h4>
                         {selectedProviders.includes(provider.id) && (
-                          <CheckCircle2 className="text-emerald-500 w-5 h-5 animate-scale-in" />
+                          <CheckCircle2 className="text-[#1A365D] w-5 h-5 animate-scale-in" />
                         )}
                       </div>
-                      <p className="text-xs text-slate-400 mt-1">{provider.description}</p>
+                      <p className="text-xs text-gray-500 mt-1">{provider.description}</p>
                       <div className="flex items-center gap-2 mt-2">
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-700/50 text-slate-300 flex items-center gap-1">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex items-center gap-1">
                           <Shield className="w-3 h-3" /> 100% Private
                         </span>
                         {isDetecting ? (
-                          <span className="text-[10px] flex items-center gap-1 text-slate-400">
+                          <span className="text-[10px] flex items-center gap-1 text-gray-400">
                             <Loader2 className="w-3 h-3 animate-spin" /> Detecting...
                           </span>
                         ) : isDetected ? (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 font-bold">
                             <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
                             Detected
                           </span>
@@ -217,14 +244,14 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
         </div>
       </div>
 
-      <div className="flex justify-between items-center pt-8 border-t border-slate-800">
-        <p className="text-sm text-slate-400">
-          Selected: <span className="font-semibold text-white">{selectedProviders.length} providers</span>
+      <div className="flex justify-between items-center pt-8 border-t border-gray-150">
+        <p className="text-xs text-gray-500 font-mono">
+          Selected: <span className="font-bold text-[#1A365D]">{selectedProviders.length} providers</span>
         </p>
         <button
           onClick={() => setStep(2)}
           disabled={selectedProviders.length === 0}
-          className="px-6 py-2.5 rounded-lg font-medium text-white bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 flex items-center gap-2 shadow-[0_0_20px_rgba(79,70,229,0.3)] hover:shadow-[0_0_30px_rgba(79,70,229,0.5)]"
+          className="px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider font-mono text-white bg-[#1A365D] hover:bg-[#122847] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
         >
           Configure Providers <ChevronRight className="w-4 h-4" />
         </button>
@@ -238,8 +265,8 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
     return (
       <div className="space-y-6 animate-fade-in">
         <div className="text-center mb-8">
-          <h2 className="text-3xl font-bold text-white mb-3">Configure Connections</h2>
-          <p className="text-slate-400 max-w-2xl mx-auto">
+          <h2 className="text-3xl font-bold font-serif text-[#1A365D] mb-3">Configure Connections</h2>
+          <p className="text-[#6B665E] max-w-2xl mx-auto text-sm">
             Provide the necessary API keys or endpoint URLs for your selected AI engines. 
             Keys are XOR-encrypted locally and never stored in plain text.
           </p>
@@ -250,17 +277,17 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
             const health = healthResults[provider.id];
             
             return (
-              <div key={provider.id} className="bg-slate-800/50 backdrop-blur-md rounded-xl border border-slate-700 p-6 shadow-xl">
-                <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-700/50">
+              <div key={provider.id} className="bg-[#FAF8F5] border border-[#E2E8F0] rounded-2xl p-6 shadow-sm">
+                <div className="flex items-center justify-between mb-4 pb-4 border-b border-[#E2E8F0]">
                   <div className="flex items-center gap-3">
                     <span className="text-2xl">{provider.icon}</span>
-                    <h3 className="text-lg font-semibold text-white">{provider.name}</h3>
+                    <h3 className="text-base font-serif font-bold text-[#1A365D]">{provider.name}</h3>
                   </div>
                   {health && (
-                    <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${
-                      health.status === 'online' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                      health.status === 'offline' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
-                      'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                    <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                      health.status === 'online' ? 'bg-emerald-50 text-emerald-700 border border-emerald-250' :
+                      health.status === 'offline' ? 'bg-red-50 text-red-700 border border-red-200' :
+                      'bg-amber-50 text-amber-700 border border-amber-200'
                     }`}>
                       {health.status === 'online' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                       {health.status.toUpperCase()}
@@ -273,19 +300,26 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
                   {/* API Key Input for Cloud */}
                   {provider.requiresApiKey && provider.id !== 'server' && (
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-1.5 flex items-center gap-2">
-                        <Key className="w-4 h-4 text-slate-400" /> API Key
+                      <label className="block text-xs font-bold font-mono text-[#6B665E] uppercase tracking-wider mb-1.5 flex items-center gap-2">
+                        <Key className="w-4 h-4 text-[#C08A3E]" /> API Key
                       </label>
                       <div className="relative">
                         <input
                           type={showKeys[provider.id] ? "text" : "password"}
                           placeholder={`Enter ${provider.name} API Key`}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all font-mono text-sm"
+                          value={
+                            (settings as any)[`${provider.id}ApiKey`] 
+                              ? decryptData((settings as any)[`${provider.id}ApiKey`], passcodeHash) === "defined_on_server"
+                                ? "Defined on Server (.env)"
+                                : decryptData((settings as any)[`${provider.id}ApiKey`], passcodeHash)
+                              : ""
+                          }
+                          className="w-full bg-white border border-[#D1CEC7] rounded-xl py-2.5 px-4 text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/10 focus:border-[#1A365D] transition-all font-mono text-sm placeholder:text-gray-400"
                           onChange={(e) => handleSettingChange(provider.id, 'ApiKey', e.target.value)}
                         />
                         <button 
                           onClick={() => setShowKeys(prev => ({ ...prev, [provider.id]: !prev[provider.id] }))}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-gray-400 hover:text-[#1A365D] cursor-pointer"
                         >
                           {showKeys[provider.id] ? 'HIDE' : 'SHOW'}
                         </button>
@@ -296,15 +330,15 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
                   {/* Endpoint Input for Local */}
                   {provider.type === 'local' && (
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-1.5 flex items-center gap-2">
-                        <Server className="w-4 h-4 text-slate-400" /> Server Endpoint URL
+                      <label className="block text-xs font-bold font-mono text-[#6B665E] uppercase tracking-wider mb-1.5 flex items-center gap-2">
+                        <Server className="w-4 h-4 text-[#C08A3E]" /> Server Endpoint URL
                       </label>
                       <input
                         type="text"
                         placeholder={provider.id === 'ollama' ? 'http://localhost:11434' : 'http://localhost:1234/v1'}
                         value={(settings as any)[provider.id + 'Endpoint'] || (provider.id === 'ollama' ? 'http://localhost:11434' : 'http://localhost:1234/v1')}
                         onChange={(e) => handleSettingChange(provider.id, 'Endpoint', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono text-sm"
+                        className="w-full bg-white border border-[#D1CEC7] rounded-xl py-2.5 px-4 text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/10 focus:border-[#1A365D] transition-all font-mono text-sm placeholder:text-gray-400"
                       />
                     </div>
                   )}
@@ -312,13 +346,13 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
                   {/* Model Selector */}
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-slate-300 mb-1.5 flex items-center gap-2">
-                        <Cpu className="w-4 h-4 text-slate-400" /> Default Model
+                      <label className="block text-xs font-bold font-mono text-[#6B665E] uppercase tracking-wider mb-1.5 flex items-center gap-2">
+                        <Cpu className="w-4 h-4 text-[#C08A3E]" /> Default Model
                       </label>
                       <select
                         value={(settings as any)[provider.id + 'Model'] || provider.defaultModel}
                         onChange={(e) => handleSettingChange(provider.id, 'Model', e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-4 text-white focus:outline-none focus:border-blue-500 appearance-none text-sm"
+                        className="w-full bg-white border border-[#D1CEC7] rounded-xl py-2.5 px-4 text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/10 focus:border-[#1A365D] transition-all text-sm cursor-pointer"
                       >
                         {health?.models?.length ? (
                           health.models.map((m: string) => <option key={m} value={m}>{m}</option>)
@@ -332,7 +366,7 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
                       <button
                         onClick={() => testConnection(provider.id)}
                         disabled={isTesting}
-                        className="w-full py-2 px-4 rounded-lg font-medium text-sm text-slate-200 bg-slate-700 hover:bg-slate-600 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                        className="w-full py-2.5 px-4 rounded-xl font-bold font-mono text-xs uppercase tracking-wider text-gray-700 bg-white border border-[#E2E8F0] hover:bg-neutral-50 transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs"
                       >
                         {isTesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
                         Test Connection
@@ -345,17 +379,17 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
           })}
         </div>
 
-        <div className="flex justify-between items-center pt-8 border-t border-slate-800 max-w-3xl mx-auto">
+        <div className="flex justify-between items-center pt-8 border-t border-[#E2E8F0] max-w-3xl mx-auto">
           <button
             onClick={() => setStep(1)}
-            className="px-6 py-2.5 rounded-lg font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 transition-colors"
+            className="px-6 py-2.5 rounded-xl font-bold font-mono text-xs uppercase tracking-wider border border-[#E2E8F0] bg-white text-gray-600 hover:bg-neutral-50 cursor-pointer transition-all"
           >
             Back
           </button>
           <button
             onClick={runFinalValidation}
             disabled={isTesting}
-            className="px-6 py-2.5 rounded-lg font-medium text-white bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 transition-all duration-300 flex items-center gap-2 shadow-[0_0_20px_rgba(79,70,229,0.3)]"
+            className="px-6 py-2.5 rounded-xl font-bold font-mono text-xs uppercase tracking-wider text-white bg-[#1A365D] hover:bg-[#122847] transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
           >
             {isTesting ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> Validating...</>
@@ -372,43 +406,43 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
     const isReady = settings.aiReadiness === 'validated';
     
     return (
-      <div className="space-y-8 animate-fade-in max-w-2xl mx-auto text-center py-8">
-        <div className="relative inline-flex items-center justify-center w-24 h-24 mb-6">
+      <div className="space-y-8 animate-fade-in max-w-2xl mx-auto text-center py-4">
+        <div className="relative inline-flex items-center justify-center w-20 h-20 mb-4">
           <div className={`absolute inset-0 rounded-full opacity-20 animate-ping ${isReady ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
-          <div className={`relative w-full h-full rounded-full flex items-center justify-center ${isReady ? 'bg-gradient-to-br from-emerald-400 to-emerald-600' : 'bg-gradient-to-br from-amber-400 to-orange-600'}`}>
-            {isReady ? <CheckCircle2 className="w-12 h-12 text-white" /> : <AlertTriangle className="w-12 h-12 text-white" />}
+          <div className={`relative w-full h-full rounded-full flex items-center justify-center ${isReady ? 'bg-gradient-to-br from-emerald-400 to-emerald-600' : 'bg-gradient-to-br from-amber-400 to-orange-500'}`}>
+            {isReady ? <CheckCircle2 className="w-10 h-10 text-white" /> : <AlertTriangle className="w-10 h-10 text-white" />}
           </div>
         </div>
 
         <div>
-          <h2 className="text-3xl font-bold text-white mb-4">
+          <h2 className="text-2xl font-serif font-bold text-[#1A365D] mb-3">
             {isReady ? 'Systems Validated' : 'No Providers Online'}
           </h2>
-          <p className="text-slate-400 text-lg">
+          <p className="text-gray-500 text-sm max-w-md mx-auto leading-relaxed">
             {isReady 
               ? "Your AI Gateway is configured and ready. The system will intelligently route requests across your selected models to optimize cost and performance."
               : "We couldn't verify a connection to any of your selected AI providers. You can proceed, but the system will use a highly limited simulated fallback mode."}
           </p>
         </div>
 
-        <div className="bg-slate-900/50 rounded-xl p-6 border border-slate-800 text-left">
-          <h4 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">Gateway Diagnostics</h4>
+        <div className="bg-[#FAF8F5] rounded-2xl p-6 border border-[#E2E8F0] text-left">
+          <h4 className="text-xs font-bold font-mono text-[#6B665E] uppercase tracking-wider mb-4">Gateway Diagnostics</h4>
           <div className="space-y-3">
             {selectedProviders.map(id => {
               const pInfo = AI_PROVIDERS.find(p => p.id === id);
               const status = healthResults[id]?.status || 'offline';
               return (
-                <div key={id} className="flex items-center justify-between py-2 border-b border-slate-800/50 last:border-0">
+                <div key={id} className="flex items-center justify-between py-2 border-b border-gray-150 last:border-0">
                   <div className="flex items-center gap-3">
                     <span className="text-xl">{pInfo?.icon}</span>
-                    <span className="font-medium text-slate-200">{pInfo?.name}</span>
+                    <span className="font-bold text-[#1A365D] text-sm">{pInfo?.name}</span>
                   </div>
                   <div className="flex items-center gap-4">
                     {status === 'online' && healthResults[id]?.latencyMs && (
-                      <span className="text-xs font-mono text-slate-500">{healthResults[id].latencyMs}ms</span>
+                      <span className="text-xs font-mono text-gray-500">{healthResults[id].latencyMs}ms</span>
                     )}
-                    <span className={`text-xs font-medium px-2 py-1 rounded-full ${
-                      status === 'online' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
+                    <span className={`text-[10px] font-bold font-mono px-2.5 py-1 rounded-full ${
+                      status === 'online' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
                     }`}>
                       {status.toUpperCase()}
                     </span>
@@ -419,54 +453,61 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
           </div>
         </div>
 
-        <div className="pt-8">
+        <div className="pt-6 space-y-3">
           <button
-            onClick={() => onComplete(isReady ? 'validated' : 'simulated')}
-            className={`w-full py-4 rounded-xl font-bold text-lg text-white transition-all duration-300 flex items-center justify-center gap-3 ${
+            onClick={() => onComplete(isReady ? 'validated' : 'simulated', 'vault')}
+            className={`w-full py-3.5 rounded-xl font-bold font-mono text-xs uppercase tracking-wider text-white transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm ${
               isReady 
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 shadow-[0_0_30px_rgba(16,185,129,0.3)]'
-                : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-[0_0_30px_rgba(245,158,11,0.3)]'
+                ? 'bg-emerald-600 hover:bg-emerald-750'
+                : 'bg-amber-600 hover:bg-amber-700'
             }`}
           >
-            {isReady ? 'Launch Research Workspace' : 'Continue with Simulated AI'}
-            <ChevronRight className="w-6 h-6" />
+            <BookOpen className="w-4 h-4" />
+            {isReady ? 'Proceed to Knowledge Vault' : 'Proceed with Simulated AI'}
+            <ChevronRight className="w-4 h-4" />
           </button>
           
-          {!isReady && (
-            <button
-              onClick={() => setStep(2)}
-              className="mt-4 text-sm text-slate-400 hover:text-white transition-colors"
-            >
-              Return to Configuration
-            </button>
-          )}
+          <div className="flex items-center justify-between pt-2">
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="text-xs font-mono font-bold text-gray-400 hover:text-[#1A365D] transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" /> Back to Login
+              </button>
+            )}
+            {!isReady && (
+              <button
+                onClick={() => setStep(2)}
+                className="text-xs font-mono font-bold text-gray-400 hover:text-[#1A365D] transition-colors cursor-pointer ml-auto"
+              >
+                Return to Configuration
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
   };
 
   return (
-    <div className="min-h-screen bg-[#0F172A] flex flex-col items-center justify-center p-6 relative overflow-hidden">
-      {/* Background glow effects */}
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-blue-900/20 blur-[120px] pointer-events-none"></div>
-      <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] rounded-full bg-purple-900/20 blur-[120px] pointer-events-none"></div>
-
-      <div className="w-full max-w-5xl z-10">
-        {/* Progress Tracker */}
-        <div className="flex items-center justify-center mb-12">
+    <div className="w-full text-[#1A365D] font-sans selection:bg-[#1A365D] selection:text-white">
+      <div className="w-full max-w-4xl mx-auto space-y-6">
+        {/* Progress Tracker (Sub-steps for Step 2) */}
+        <div className="flex items-center justify-center">
           <div className="flex items-center gap-3">
             {[1, 2, 3].map(num => (
               <React.Fragment key={num}>
-                <div className={`flex items-center justify-center w-10 h-10 rounded-full border-2 font-bold transition-all duration-500 ${
+                <div className={`flex items-center justify-center w-8 h-8 rounded-full border text-xs font-mono font-bold transition-all duration-350 ${
                   step >= num 
-                    ? 'border-blue-500 bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.5)]' 
-                    : 'border-slate-700 text-slate-500 bg-slate-900'
+                    ? 'border-[#1A365D] bg-[#1A365D] text-white shadow-sm' 
+                    : 'border-gray-300 text-gray-400 bg-white'
                 }`}>
                   {num}
                 </div>
                 {num < 3 && (
-                  <div className={`w-16 h-1 transition-all duration-500 ${
-                    step > num ? 'bg-blue-500' : 'bg-slate-800'
+                  <div className={`w-12 h-[1px] transition-all duration-350 ${
+                    step > num ? 'bg-[#1A365D]' : 'bg-gray-200'
                   }`} />
                 )}
               </React.Fragment>
@@ -474,8 +515,8 @@ export default function AISetupWizard({ project, updateProject, onComplete, pass
           </div>
         </div>
 
-        {/* Wizard Content */}
-        <div className="bg-slate-900/80 backdrop-blur-2xl rounded-3xl border border-slate-700/50 shadow-2xl p-8 md:p-12">
+        {/* Wizard Content Card */}
+        <div className="bg-white/95 border border-[#E2E8F0] rounded-3xl shadow-xl p-8 md:p-10 space-y-6">
           {step === 1 && renderStep1()}
           {step === 2 && renderStep2()}
           {step === 3 && renderStep3()}

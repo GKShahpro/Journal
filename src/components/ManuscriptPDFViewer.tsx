@@ -49,9 +49,26 @@ export default function ManuscriptPDFViewer({ project, onClose }: ManuscriptPDFV
     window.print();
   };
 
+  const getFormattedAuthorForText = () => {
+    if (project.authorName) {
+      let result = project.authorName;
+      if (project.orcidId) result += ` (ORCID: ${project.orcidId})`;
+      if (project.authorAffiliation) result += `, ${project.authorAffiliation}`;
+      if (project.authorEmail) result += `, Email: ${project.authorEmail}`;
+      if (project.coAuthorName) {
+        result += `\nCO-AUTHOR: ${project.coAuthorName}`;
+        if (project.coAuthorOrcidId) result += ` (ORCID: ${project.coAuthorOrcidId})`;
+        if (project.coAuthorAffiliation) result += `, ${project.coAuthorAffiliation}`;
+        if (project.coAuthorEmail) result += `, Email: ${project.coAuthorEmail}`;
+      }
+      return result;
+    }
+    return project.authorDetails || project.authorName || "Author Name";
+  };
+
   const handleCopyText = () => {
     let textToCopy = `TITLE: ${project.title || "Untitled Paper"}\n`;
-    textToCopy += `AUTHOR: ${project.authorDetails || "Dr. Govinda Kumar Shah"}\n`;
+    textToCopy += `AUTHOR: ${getFormattedAuthorForText()}\n`;
     textToCopy += `FIELD: ${project.field || "International Relations & Diplomacy"}\n\n`;
 
     uniqueKeys.forEach((sec) => {
@@ -72,7 +89,7 @@ export default function ManuscriptPDFViewer({ project, onClose }: ManuscriptPDFV
       setIsDownloading(false);
       // Create text file blob to download full manuscript text
       let fileContent = `TITLE: ${project.title || "Untitled Paper"}\n`;
-      fileContent += `AUTHOR: ${project.authorDetails || "Dr. Govinda Kumar Shah"}\n\n`;
+      fileContent += `AUTHOR: ${getFormattedAuthorForText()}\n\n`;
       
       uniqueKeys.forEach((sec) => {
         const content = project.sections[sec];
@@ -240,7 +257,7 @@ export default function ManuscriptPDFViewer({ project, onClose }: ManuscriptPDFV
             {/* Academic Running Header */}
             <div className="border-b border-[#EAE7DF] pb-2 mb-8 flex items-center justify-between text-[10px] font-mono text-[#8C887F] uppercase tracking-wider">
               <span>{project.targetJournal?.name || "Scopus Indexed Scholarly Manuscript"}</span>
-              <span>Pre-Print Document Tracker // Tribhuvan University, Nepal</span>
+              <span>Pre-Print Document Tracker</span>
             </div>
 
             {/* Manuscript title block */}
@@ -249,16 +266,54 @@ export default function ManuscriptPDFViewer({ project, onClose }: ManuscriptPDFV
                 {project.title || "ETHICAL LEADERSHIP AND CORPORATE DISCOURSE"}
               </h1>
               
-              <div className="pt-2 text-center">
-                <p className="text-sm font-semibold tracking-wide uppercase font-sans">
-                  {project.authorDetails || "Dr. Govinda Kumar Shah"}
-                </p>
-                <p className="text-xs text-[#6B665E] font-medium font-sans mt-0.5">
-                  PhD in International Relations & Diplomacy, Tribhuvan University, Nepal
-                </p>
-                <p className="text-[10px] text-[#8C887F] font-mono uppercase tracking-widest mt-1">
-                  Nepal • Independent Scholar Status
-                </p>
+              <div className="pt-2 text-center space-y-3">
+                {/* Primary Author */}
+                <div>
+                  <p className="text-sm font-semibold tracking-wide uppercase font-sans">
+                    {project.authorName || project.authorDetails || "Author Name"}
+                  </p>
+                  {project.authorAffiliation ? (
+                    <p className="text-xs text-[#6B665E] font-sans mt-0.5">
+                      {project.authorAffiliation}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#6B665E] font-medium font-sans mt-0.5">
+                      Academic Affiliation / Institution
+                    </p>
+                  )}
+                  {project.authorEmail || project.orcidId ? (
+                    <p className="text-[10px] text-[#8C887F] font-mono uppercase tracking-widest mt-1">
+                      {project.authorEmail && `Email: ${project.authorEmail}`}
+                      {project.authorEmail && project.orcidId && " • "}
+                      {project.orcidId && `ORCID: ${project.orcidId}`}
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-[#8C887F] font-mono uppercase tracking-widest mt-1">
+                      Nepal • Independent Scholar Status
+                    </p>
+                  )}
+                </div>
+
+                {/* Co-Author (Optional) */}
+                {project.coAuthorName && (
+                  <div className="border-t border-[#EAE7DF]/60 pt-2 w-1/2 mx-auto animate-fade-in">
+                    <p className="text-xs font-semibold tracking-wide uppercase font-sans text-slate-700">
+                      Co-Author: {project.coAuthorName}
+                    </p>
+                    {project.coAuthorAffiliation && (
+                      <p className="text-[11px] text-[#6B665E] font-sans mt-0.5">
+                        {project.coAuthorAffiliation}
+                      </p>
+                    )}
+                    {(project.coAuthorEmail || project.coAuthorOrcidId) && (
+                      <p className="text-[9px] text-[#8C887F] font-mono uppercase tracking-widest mt-0.5">
+                        {project.coAuthorEmail && `Email: ${project.coAuthorEmail}`}
+                        {project.coAuthorEmail && project.coAuthorOrcidId && " • "}
+                        {project.coAuthorOrcidId && `ORCID: ${project.coAuthorOrcidId}`}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

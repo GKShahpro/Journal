@@ -27,34 +27,103 @@ export default function ComplianceChecklistPanel({
 
   const loadStandardGuidelines = () => {
     setError(null);
-    const standardRules: ComplianceRules = {
-      wordCountGoal: "6,000 - 8,000 words",
-      citationStyle: "APA 7th Edition",
-      formattingRules: [
-        "Double-spaced, 12pt Times New Roman, 1-inch margins",
-        "Continuous line numbers activated on review file",
-        "Include separate Title Page with email and affiliations",
-        "No author identifications on the main anonymous manuscript files"
-      ],
-      sectionStructure: [
-        "Title Page",
-        "Abstract & Keywords",
-        "Introduction",
-        "Literature Review / Related Work",
-        "Conceptual / Ethical Framework",
-        "Methodology / Methods",
-        "Results / Analysis",
-        "Discussion (including ethical implications and limitations)",
-        "Conclusion",
-        "Declarations (Funding, Conflicts of Interest, Ethical Approval, Consent, Data Availability)",
-        "References",
-        "Appendices (if applicable)"
-      ],
-      abstractRequirements: "Strict limit of 250 words, non-structured single paragraph format. Underneath specify 4 to 6 indexing keywords.",
-      referencesRequirement: "Ensure APA 2020 format. Complete DOI pointers or portal URLs for every reference listed.",
-      ethicalDisclosure: "Mandatory Declarations Section detailing Conflicts of Interest, Funding sources, and Ethical Approval status.",
-      coverLetterNecessity: "Highly recommended or mandatory. Must state that the submission is original and has not been submitted elsewhere."
-    };
+    const journalName = project.targetJournal?.name || "";
+    const titleLower = (project.title || "").toLowerCase();
+    
+    let standardRules: ComplianceRules;
+    
+    const isISQ = journalName === "International Studies Quarterly" || 
+      (!journalName && (
+        titleLower.includes("westphalia") ||
+        titleLower.includes("rta") ||
+        titleLower.includes("dhamma") ||
+        titleLower.includes("international order") ||
+        titleLower.includes("international relations")
+      ));
+      
+    const isEJIR = journalName === "European Journal of International Relations";
+    
+    if (isISQ) {
+      standardRules = {
+        wordCountGoal: "8,000 - 10,000 words (including footnotes/references)",
+        citationStyle: "ISA Citation Style (modified Chicago Author-Date)",
+        formattingRules: [
+          "Double-spaced, 12pt Times New Roman, 1-inch margins",
+          "Continuous line numbers activated on review file",
+          "All authors must have a registered ORCID iD",
+          "No author identification on the main anonymous manuscript files"
+        ],
+        sectionStructure: [
+          "Anonymous Title Page (Title only)",
+          "Abstract & Keywords",
+          "Introduction",
+          "Theoretical Framework (Relational / Ontological)",
+          "Literature Review",
+          "Hermeneutic Analysis / Case Study",
+          "Discussion & Theoretical Implications",
+          "Conclusion",
+          "References",
+          "Supplementary Materials (if applicable)"
+        ],
+        abstractRequirements: "Strict limit of 150 words, non-structured single paragraph. Underneath specify 4 to 6 keywords.",
+        referencesRequirement: "Ensure Chicago (Author-Date) format. Include complete DOIs.",
+        ethicalDisclosure: "State funding declarations and any institutional review board (IRB) ethical clearances if applicable.",
+        coverLetterNecessity: "Mandatory. Must address the Editor and justify why the paper fits ISQ aims."
+      };
+    } else if (journalName === "European Journal of International Relations") {
+      standardRules = {
+        wordCountGoal: "8,000 - 12,000 words (all-inclusive)",
+        citationStyle: "Harvard (Author-Date)",
+        formattingRules: [
+          "Double-spaced, 12pt font, 1-inch margins",
+          "Continuous line numbers activated",
+          "Abstract must be on a separate page",
+          "Anonymous submission files"
+        ],
+        sectionStructure: [
+          "Title and Abstract",
+          "Introduction",
+          "Conceptualization / Relational Ontology",
+          "Historical/Textual Analysis",
+          "Discussion",
+          "Conclusion",
+          "References"
+        ],
+        abstractRequirements: "Strict limit of 200 words, reflecting the key argument and theoretical context.",
+        referencesRequirement: "Harvard style. Include DOIs.",
+        ethicalDisclosure: "Declarations of funding and potential conflicts of interest must be provided at submission.",
+        coverLetterNecessity: "Required. Must state originality and fit for EJIR."
+      };
+    } else {
+      standardRules = {
+        wordCountGoal: "6,000 - 8,000 words",
+        citationStyle: "APA 7th Edition",
+        formattingRules: [
+          "Double-spaced, 12pt Times New Roman, 1-inch margins",
+          "Continuous line numbers activated on review file",
+          "Include separate Title Page with email and affiliations",
+          "No author identifications on the main anonymous manuscript files"
+        ],
+        sectionStructure: [
+          "Title Page",
+          "Abstract & Keywords",
+          "Introduction",
+          "Literature Review / Related Work",
+          "Conceptual / Ethical Framework",
+          "Methodology / Methods",
+          "Results / Analysis",
+          "Discussion (including ethical implications and limitations)",
+          "Conclusion",
+          "Declarations (Funding, Conflicts of Interest, Ethical Approval, Consent, Data Availability)",
+          "References",
+          "Appendices (if applicable)"
+        ],
+        abstractRequirements: "Strict limit of 250 words, non-structured single paragraph format. Underneath specify 4 to 6 indexing keywords.",
+        referencesRequirement: "Ensure APA 2020 format. Complete DOI pointers or portal URLs for every reference listed.",
+        ethicalDisclosure: "Mandatory Declarations Section detailing Conflicts of Interest, Funding sources, and Ethical Approval status.",
+        coverLetterNecessity: "Highly recommended or mandatory. Must state that the submission is original and has not been submitted elsewhere."
+      };
+    }
     updateProject({ complianceRules: standardRules });
     setLclWordGoal(standardRules.wordCountGoal);
     setLclCitations(standardRules.citationStyle);

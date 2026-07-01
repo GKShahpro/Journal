@@ -30,9 +30,7 @@ const DEFAULT_STATE = (username: string): PaperProject => ({
   articleType: "Theoretical/Conceptual",
   dissertationMaterials: "",
   styleAspiration: "",
-  authorDetails: username.toLowerCase().includes("govinda")
-    ? "Dr. Govinda Kumar Shah, PhD in International Relations and Diplomacy (Tribhuvan University, Nepal) - Independent Scholar"
-    : `${username}, PhD Scholar`,
+  authorDetails: `${username}, Academic Researcher`,
   currentPhase: "A",
   sections: {},
   aiSettings: DEFAULT_SETTINGS
@@ -113,24 +111,19 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     setShowSettingsModal(true);
   };
 
-  // Registration Dual-OTP state
+  // Registration Email-OTP & Forgot Password states
   const [showDualVerifyScreen, setShowDualVerifyScreen] = useState(false);
   const [generatedEmailOtp, setGeneratedEmailOtp] = useState("");
-  const [generatedWhatsappOtp, setGeneratedWhatsappOtp] = useState("");
   const [enteredEmailOtp, setEnteredEmailOtp] = useState("");
-  const [enteredWhatsappOtp, setEnteredWhatsappOtp] = useState("");
   const [dualVerifyError, setDualVerifyError] = useState<string | null>(null);
   const [dualVerifyBypass, setDualVerifyBypass] = useState<string | null>(null);
-  
-  const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
-  const [whatsappPhone, setWhatsappPhone] = useState("");
-  const [whatsappOtpSent, setWhatsappOtpSent] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState("");
-  const [enteredOtp, setEnteredOtp] = useState("");
-  const [whatsappProfileName, setWhatsappProfileName] = useState("");
-  const [whatsappError, setWhatsappError] = useState<string | null>(null);
-  const [whatsappSending, setWhatsappSending] = useState(false);
-  const [otpBypassNotice, setOtpBypassNotice] = useState<string | null>(null);
+
+  const [isForgotPasswordMode, setIsForgotPasswordMode] = useState(false);
+  const [resetUsername, setResetUsername] = useState("");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+
 
   // Load profiles list and check for OAuth redirect callbacks on mount
   useEffect(() => {
@@ -194,7 +187,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
 
   const strengthScore = getPasswordStrength();
 
-  // Handle Registration signup submit (triggers OTP dispatches)
+  // Handle Registration signup submit (triggers Email OTP dispatch)
   const handleCreateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -222,16 +215,9 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     setLoading(true);
 
     const emailOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const whatsappOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const cleanCC = countryCode.trim();
-    const cleanPh = phone.trim().replace(/[+\s()-]/g, "");
-    const combinedPhone = `${cleanCC}${cleanPh}`;
-
     setGeneratedEmailOtp(emailOtp);
-    setGeneratedWhatsappOtp(whatsappOtp);
 
     let emailSent = false;
-    let whatsappSent = false;
     let bypassMsg = "";
 
     try {
@@ -252,7 +238,6 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
           if (emailData.emailSent) {
             emailSent = true;
           } else if (emailData.requiresClientEmail) {
-            // Fallback: send via FormSubmit browser-side to the user
             const fsRes = await fetch(`https://formsubmit.co/ajax/${email.trim()}`, {
               method: "POST",
               headers: { "Content-Type": "application/json", "Accept": "application/json" },
@@ -276,44 +261,8 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
         bypassMsg += `📧 Email OTP (Sandbox Bypass Code): ${emailOtp}\n`;
       }
 
-      // 2. Dispatch WhatsApp OTP via backend proxy to prevent CORS blocks
-      const twSid = localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "";
-      const twTok = localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "";
-      const twFrom = localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "";
-
-      if (twSid && twTok && twFrom) {
-        try {
-          const to = `whatsapp:+${combinedPhone.startsWith("+") ? combinedPhone.slice(1) : combinedPhone}`;
-          const body = `Your Scholar Agentic OS Registration WhatsApp Verification OTP is: ${whatsappOtp}`;
-          
-          const twilioRes = await fetch("/api/whatsapp", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              to,
-              body,
-              customSid: localStorage.getItem("phd_twilio_sid") || "",
-              customToken: localStorage.getItem("phd_twilio_token") || "",
-              customFrom: localStorage.getItem("phd_twilio_from") || ""
-            })
-          });
-
-          if (twilioRes.ok) {
-            whatsappSent = true;
-          } else {
-            console.error("Twilio backend registration OTP error:", await twilioRes.text());
-          }
-        } catch (netErr) {
-          console.error("Twilio backend registration network error:", netErr);
-        }
-      }
-
-      if (!whatsappSent) {
-        bypassMsg += `💬 WhatsApp OTP (Sandbox Bypass Code): ${whatsappOtp}\n`;
-      }
-
       if (bypassMsg) {
-        setDualVerifyBypass(`⚠️ Credentials for Twilio/Resend not fully configured on server. Please use the following bypass codes for validation:\n\n${bypassMsg}`);
+        setDualVerifyBypass(`⚠️ Credentials for Resend not fully configured on server. Please use the following bypass code for validation:\n\n${bypassMsg}`);
       }
 
       setShowDualVerifyScreen(true);
@@ -325,61 +274,91 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     }
   };
 
-  // Handle Dual OTP Verification and final approved user provisioning
+  // Handle Email OTP Verification and pending user creation
   const handleVerifyDualOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setDualVerifyError(null);
 
     const emailOtpEntered = enteredEmailOtp.trim();
-    const whatsappOtpEntered = enteredWhatsappOtp.trim();
 
-    if (!emailOtpEntered && !whatsappOtpEntered) {
-      setDualVerifyError("Please enter at least one verification OTP (Email or WhatsApp).");
+    if (!emailOtpEntered) {
+      setDualVerifyError("Please enter the verification OTP code.");
       return;
     }
 
-    const emailMatch = emailOtpEntered && emailOtpEntered === generatedEmailOtp;
-    const whatsappMatch = whatsappOtpEntered && whatsappOtpEntered === generatedWhatsappOtp;
-
-    if (!emailMatch && !whatsappMatch) {
-      setDualVerifyError("Invalid verification code. Please enter the correct Email OTP or WhatsApp OTP.");
+    if (emailOtpEntered !== generatedEmailOtp) {
+      setDualVerifyError("Invalid verification code. Please enter the correct Email OTP.");
       return;
     }
 
     setLoading(true);
 
     const nameTrimmed = usernameInput.trim();
-    const cleanCC = countryCode.trim();
     const cleanPh = phone.trim().replace(/[+\s()-]/g, "");
-    const combinedPhone = `${cleanCC}${cleanPh}`;
     const defaultProject = DEFAULT_STATE(nameTrimmed);
-    
-    const approvedProfile: UserProfile = {
-      username: nameTrimmed,
-      passcodeHash: passwordInput,
-      projectState: defaultProject,
-      fullName: fullName.trim(),
-      email: email.trim(),
-      phone: combinedPhone,
-      affiliation: affiliation.trim(),
-      authenticId: authenticId.trim(),
-      status: "approved"
-    };
 
     try {
-      // 1. Save locally as fully approved
-      localStorage.setItem(`${PROFILE_STATE_PREFIX}${nameTrimmed}`, JSON.stringify(approvedProfile));
+      // 1. Submit Registration access request to Admin Queue
+      const registerRes = await fetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: nameTrimmed,
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: cleanPh,
+          affiliation: affiliation.trim(),
+          authenticId: authenticId.trim()
+        })
+      });
 
-      // Append to profiles list meta
+      let activationKeyHash = "";
+      let bypassMsg = "";
+
+      if (registerRes.ok) {
+        const registerData = await registerRes.json();
+        activationKeyHash = registerData.activationKeyHash;
+
+        if (registerData.requiresClientEmail) {
+          bypassMsg = `Admin Approval Link: ${registerData.approveUrl}\n\n`;
+          if (registerData.activationKey) {
+            const hashed = await sha256(registerData.activationKey);
+            activationKeyHash = hashed;
+            bypassMsg += `Activation Code (sandbox bypass): ${registerData.activationKey}\n`;
+          }
+        }
+      }
+
+      if (!activationKeyHash) {
+        const fallbackKey = "SA-123456";
+        activationKeyHash = await sha256(fallbackKey);
+        bypassMsg += `Fallback Activation Key: ${fallbackKey}\n`;
+      }
+
+      const pendingProfile: UserProfile = {
+        username: nameTrimmed,
+        passcodeHash: passwordInput,
+        projectState: defaultProject,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: cleanPh,
+        affiliation: affiliation.trim(),
+        authenticId: authenticId.trim(),
+        status: "pending",
+        activationKeyHash
+      };
+
+      // Save locally in pending state
+      localStorage.setItem(`${PROFILE_STATE_PREFIX}${nameTrimmed}`, JSON.stringify(pendingProfile));
+
+      // Append username to profiles list meta
       const savedList = localStorage.getItem(PROFILES_LIST_KEY);
       let list: string[] = [];
       if (savedList) {
         try {
           const parsed = JSON.parse(savedList) as { profilesList: string[] };
           list = parsed.profilesList || [];
-        } catch (e) {
-          console.error("Failed to parse profiles list:", e);
-        }
+        } catch (_) {}
       }
       if (!list.includes(nameTrimmed)) {
         list.push(nameTrimmed);
@@ -387,29 +366,77 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
         setProfiles(list);
       }
 
-      // 2. Dispatch a background notification to the admin doc.govinda@gmail.com
-      fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: nameTrimmed,
-          fullName: fullName.trim(),
-          email: email.trim(),
-          phone: combinedPhone,
-          affiliation: affiliation.trim(),
-          authenticId: authenticId.trim()
-        })
-      }).catch(err => console.error("Admin dispatch notification error:", err));
-
       setTimeout(() => {
         setLoading(false);
         setShowDualVerifyScreen(false);
-        onProfileActive(nameTrimmed, approvedProfile.projectState);
+        setPendingUser(pendingProfile);
+        setActiveTab("activation");
+        if (bypassMsg) {
+          setDebugCodeMsg(`⚠️ Admin notification & approval bypass keys:\n\n${bypassMsg}`);
+        }
       }, 800);
 
     } catch (err: any) {
       console.error(err);
       setDualVerifyError("An error occurred finalizing the workspace registration.");
+      setLoading(false);
+    }
+  };
+
+  // Handle Forgot Password Submit
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setResetSuccessMessage(null);
+    setDebugCodeMsg(null);
+
+    const username = resetUsername.trim();
+    const emailAddr = resetEmail.trim();
+    const newPassword = resetNewPassword;
+
+    if (!username || !emailAddr || !newPassword) {
+      setError("Please fill out all fields.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const resetRes = await fetch("/api/request-password-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username,
+          email: emailAddr,
+          newPasswordHash: newPassword
+        })
+      });
+
+      if (resetRes.ok) {
+        const resetData = await resetRes.json();
+        
+        // Mark local profile as pending if it exists
+        const savedStateStr = localStorage.getItem(`${PROFILE_STATE_PREFIX}${username}`);
+        if (savedStateStr) {
+          try {
+            const profile = JSON.parse(savedStateStr) as UserProfile;
+            profile.status = "pending";
+            localStorage.setItem(`${PROFILE_STATE_PREFIX}${username}`, JSON.stringify(profile));
+          } catch (_) {}
+        }
+
+        setResetSuccessMessage("Password reset request submitted successfully. Workspace is blocked until the Admin approves this request.");
+        
+        if (resetData.requiresClientEmail) {
+          setDebugCodeMsg(`⚠️ Admin reset approval bypass link:\n\n${resetData.approveResetUrl}`);
+        }
+      } else {
+        const errText = await resetRes.text();
+        setError(`Failed to submit reset request: ${errText}`);
+      }
+    } catch (err: any) {
+      setError(err.message || "Network error requesting password reset.");
+    } finally {
       setLoading(false);
     }
   };
@@ -519,132 +546,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
     }
   };
 
-  const sendWhatsappOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWhatsappError(null);
-    setOtpBypassNotice(null);
-    setWhatsappSending(true);
 
-    const inputPhone = whatsappPhone.trim().replace(/[+\s()-]/g, "");
-    if (!inputPhone) {
-      setWhatsappError("Please specify a phone number.");
-      setWhatsappSending(false);
-      return;
-    }
-
-    const savedList = localStorage.getItem(PROFILES_LIST_KEY);
-    let matchedProfileName = "";
-    let matchedProjectState: PaperProject | null = null;
-
-    if (savedList) {
-      try {
-        const parsed = JSON.parse(savedList) as { profilesList: string[] };
-        const list = parsed.profilesList || [];
-        
-        for (const username of list) {
-          const profileStr = localStorage.getItem(`${PROFILE_STATE_PREFIX}${username}`);
-          if (profileStr) {
-            const profile = JSON.parse(profileStr) as UserProfile;
-            if (profile.status === "approved" && profile.phone && comparePhoneNumbers(profile.phone, whatsappPhone)) {
-              matchedProfileName = username;
-              matchedProjectState = profile.projectState;
-              break;
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Failed to read profiles for WhatsApp OTP search:", err);
-      }
-    }
-
-    if (!matchedProfileName || !matchedProjectState) {
-      setWhatsappError("Phone number is not approved. Please verify your credentials or register an approved scholar account first.");
-      setWhatsappSending(false);
-      return;
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    setGeneratedOtp(otp);
-    setWhatsappProfileName(matchedProfileName);
-
-    const twilioSid = localStorage.getItem("phd_twilio_sid") || import.meta.env.VITE_TWILIO_SID || "";
-    const twilioToken = localStorage.getItem("phd_twilio_token") || import.meta.env.VITE_TWILIO_TOKEN || "";
-    const twilioFrom = localStorage.getItem("phd_twilio_from") || import.meta.env.VITE_TWILIO_FROM || "";
-
-    if (!twilioSid || !twilioToken || !twilioFrom) {
-      setOtpBypassNotice(`Twilio gateway keys are not configured in Settings. For demonstration/bypass, your OTP code is: ${otp}`);
-      setWhatsappOtpSent(true);
-      setWhatsappSending(false);
-      return;
-    }
-
-    try {
-      const to = `whatsapp:+${inputPhone.startsWith("0") ? inputPhone.slice(1) : inputPhone}`;
-      const body = `Your Scholar Agentic OS Verification OTP Code is: ${otp}`;
-      
-      const twilioRes = await fetch("/api/whatsapp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to,
-          body,
-          customSid: localStorage.getItem("phd_twilio_sid") || "",
-          customToken: localStorage.getItem("phd_twilio_token") || "",
-          customFrom: localStorage.getItem("phd_twilio_from") || ""
-        })
-      });
-
-      if (twilioRes.ok) {
-        setWhatsappOtpSent(true);
-      } else {
-        const twilioErrText = await twilioRes.text();
-        console.error("Twilio backend API error:", twilioErrText);
-        setWhatsappError("Failed to deliver WhatsApp message via Twilio API gateway.");
-        setOtpBypassNotice(`⚠️ Twilio API error (check console). Verification bypass key: ${otp}`);
-        setWhatsappOtpSent(true);
-      }
-    } catch (netErr: any) {
-      console.error("Twilio backend request error:", netErr);
-      setWhatsappError("Network error attempting to contact Twilio API gateway.");
-      setOtpBypassNotice(`⚠️ Network error (check console). Verification bypass key: ${otp}`);
-      setWhatsappOtpSent(true);
-    }
-
-    setWhatsappSending(false);
-  };
-
-  const verifyWhatsappOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    setWhatsappError(null);
-
-    if (enteredOtp.trim() !== generatedOtp) {
-      setWhatsappError("Invalid OTP verification code. Please check your message and try again.");
-      return;
-    }
-
-    setLoading(true);
-    setWhatsappModalOpen(false);
-    
-    const stateKey = `${PROFILE_STATE_PREFIX}${whatsappProfileName}`;
-    const savedStateStr = localStorage.getItem(stateKey);
-    let targetProjectState: PaperProject;
-    
-    if (savedStateStr) {
-      try {
-        const parsedProfile = JSON.parse(savedStateStr) as UserProfile;
-        targetProjectState = parsedProfile.projectState;
-      } catch (err) {
-        targetProjectState = DEFAULT_STATE(whatsappProfileName);
-      }
-    } else {
-      targetProjectState = DEFAULT_STATE(whatsappProfileName);
-    }
-
-    setTimeout(() => {
-      setLoading(false);
-      onProfileActive(whatsappProfileName, targetProjectState);
-    }, 600);
-  };
 
   const handleSocialSignIn = async (name: string, emailStr: string, provider: "google" | "facebook") => {
     setLoading(true);
@@ -719,7 +621,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   };
 
   // Handle Login submit
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -740,36 +642,84 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
       return;
     }
 
+    setLoading(true);
+
     try {
       const parsedProfile = JSON.parse(savedStateStr) as UserProfile;
-      
-      // If profile is pending approval, redirect back to activation screen
-      if (parsedProfile.status === "pending") {
-        setPendingUser(parsedProfile);
-        setActiveTab("activation");
-        return;
-      }
 
-      setLoading(true);
-      setTimeout(() => {
-        // Authenticate password
+      // 1. Verify credentials and check admin approval queue status on the server
+      try {
+        const syncRes = await fetch("/api/verify-and-sync-profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: nameTrimmed,
+            password: passwordInput
+          })
+        });
+
+        if (syncRes.ok) {
+          const syncData = await syncRes.json();
+          if (!syncData.success) {
+            if (syncData.error === "Awaiting Admin Approval" || !syncData.is_approved) {
+              setError("Awaiting Admin Approval. Your registration or password reset is currently in the Admin Queue.");
+              setLoading(false);
+              return;
+            } else {
+              setError(syncData.error || "Authentication failed.");
+              setLoading(false);
+              return;
+            }
+          }
+
+          // Sync database details back to localStorage profile
+          parsedProfile.fullName = syncData.fullName || parsedProfile.fullName;
+          parsedProfile.email = syncData.email || parsedProfile.email;
+          parsedProfile.phone = syncData.phone || parsedProfile.phone;
+          parsedProfile.affiliation = syncData.affiliation || parsedProfile.affiliation;
+          parsedProfile.authenticId = syncData.authenticId || parsedProfile.authenticId;
+          parsedProfile.passcodeHash = passwordInput; // update passcode hash (in case it was reset by admin)
+          parsedProfile.status = "approved"; // since server returned success, it is approved!
+          
+          localStorage.setItem(`${PROFILE_STATE_PREFIX}${nameTrimmed}`, JSON.stringify(parsedProfile));
+        } else {
+          // If offline or endpoint doesn't match, verify password locally
+          if (!parsedProfile.passcodeHash || parsedProfile.passcodeHash !== passwordInput) {
+            setError("Incorrect password credentials. Please verify and try again.");
+            setLoading(false);
+            return;
+          }
+          if (parsedProfile.status === "pending") {
+            setError("Awaiting Admin Approval. (offline check)");
+            setLoading(false);
+            return;
+          }
+        }
+      } catch (syncErr) {
+        console.warn("Failed to check approval status on server, falling back to local credentials:", syncErr);
         if (!parsedProfile.passcodeHash || parsedProfile.passcodeHash !== passwordInput) {
           setError("Incorrect password credentials. Please verify and try again.");
           setLoading(false);
           return;
         }
-
-        // Safeguard: Ensure aiSettings exists
-        if (!parsedProfile.projectState.aiSettings) {
-          parsedProfile.projectState.aiSettings = DEFAULT_SETTINGS;
+        if (parsedProfile.status === "pending") {
+          setError("Awaiting Admin Approval. (offline check)");
+          setLoading(false);
+          return;
         }
+      }
 
-        setLoading(false);
-        onProfileActive(nameTrimmed, parsedProfile.projectState);
-      }, 600);
+      // Safeguard: Ensure aiSettings exists
+      if (!parsedProfile.projectState.aiSettings) {
+        parsedProfile.projectState.aiSettings = DEFAULT_SETTINGS;
+      }
+
+      setLoading(false);
+      onProfileActive(nameTrimmed, parsedProfile.projectState);
     } catch (err) {
       console.error(err);
       setError("Failed to read secure profile credentials from local storage.");
+      setLoading(false);
     }
   };
 
@@ -831,13 +781,10 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
   };
 
   return (
-    <div className="min-h-screen blueprint-canvas text-[#1A365D] flex flex-col items-center justify-between p-6 sm:p-12 font-sans selection:bg-[#1A365D] selection:text-white">
+    <div className="text-[#1A365D] flex flex-col items-center justify-center font-sans selection:bg-[#1A365D] selection:text-white w-full max-w-lg mx-auto">
       
-      {/* Spacer top */}
-      <div className="hidden sm:block"></div>
-
       {/* Main card box container */}
-      <div className="w-full max-w-lg bg-white/90 backdrop-blur-md border border-[#E2E8F0] rounded-3xl shadow-xl overflow-hidden flex flex-col p-8 md:p-10 space-y-6 hover-lift transition-all duration-300 relative">
+      <div className="w-full bg-white/95 border border-[#E2E8F0] rounded-3xl shadow-xl overflow-hidden flex flex-col p-8 md:p-10 space-y-6 hover-lift transition-all duration-300 relative">
         
         {/* Settings Gear Button */}
         <button
@@ -920,10 +867,10 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-xs text-amber-950">
                 <h4 className="font-bold uppercase font-mono tracking-wider flex items-center gap-1.5">
                   <ShieldCheck className="w-4.5 h-4.5 text-amber-700" />
-                  Dual-OTP Scholar Verification
+                  Email OTP Scholar Verification
                 </h4>
                 <p className="text-xs leading-normal">
-                  To protect scholar data, we require verification of either your registered **Email Address** or **WhatsApp Number** before launching your workspace.
+                  To protect scholar data, we require verification of your registered **Email Address** before launching your workspace.
                 </p>
               </div>
 
@@ -943,7 +890,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               {/* Email OTP Input */}
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
-                  6-Digit Email Verification OTP (Optional if WhatsApp verified)
+                  6-Digit Email Verification OTP
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
@@ -955,27 +902,6 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                     value={enteredEmailOtp}
                     onChange={(e) => {
                       setEnteredEmailOtp(e.target.value);
-                      setDualVerifyError(null);
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* WhatsApp OTP Input */}
-              <div className="space-y-1.5">
-                <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
-                  6-Digit WhatsApp Verification OTP (Optional if Email verified)
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder="Enter WhatsApp code..."
-                    className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono tracking-[0.2em] text-center"
-                    value={enteredWhatsappOtp}
-                    onChange={(e) => {
-                      setEnteredWhatsappOtp(e.target.value);
                       setDualVerifyError(null);
                     }}
                   />
@@ -1005,8 +931,113 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      <span>Verify & Create Identity</span>
+                      <span>Verify & Request Account</span>
                     </>
+                  )}
+                </button>
+              </div>
+            </form>
+          ) : isForgotPasswordMode ? (
+            <form onSubmit={handleForgotPasswordSubmit} className="space-y-5 animate-fade-in">
+              <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2 text-xs text-amber-950">
+                <h4 className="font-bold uppercase font-mono tracking-wider flex items-center gap-1.5">
+                  <Key className="w-4.5 h-4.5 text-amber-700" />
+                  Forgot Password Request
+                </h4>
+                <p className="text-xs leading-normal">
+                  Password resets require manual Admin email approval. Submit your details to queue the reset.
+                </p>
+              </div>
+
+              {resetSuccessMessage && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs leading-normal font-sans font-medium">
+                  {resetSuccessMessage}
+                </div>
+              )}
+
+              {debugCodeMsg && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-950 text-xs leading-normal font-mono select-all">
+                  {debugCodeMsg}
+                </div>
+              )}
+
+              {/* Username Input */}
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                  Scholar Username
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter username..."
+                    className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono"
+                    value={resetUsername}
+                    onChange={(e) => setResetUsername(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Email Input */}
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                  Registered Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="Enter registered email..."
+                    className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* New Password Input */}
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
+                  Proposed New Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Enter new password..."
+                    className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D] font-mono"
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsForgotPasswordMode(false);
+                    setError(null);
+                    setResetSuccessMessage(null);
+                    setDebugCodeMsg(null);
+                  }}
+                  className="w-1/3 py-3 border border-[#D1CEC7] hover:bg-neutral-50 text-[10px] font-mono uppercase text-[#6B665E] rounded-xl cursor-pointer transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-2/3 py-3 bg-[#1A365D] hover:bg-[#1A365D]/90 disabled:bg-[#D1CEC7] text-white text-[11px] font-mono uppercase tracking-widest font-bold rounded-xl shadow-md cursor-pointer transition-all flex items-center justify-center gap-1.5"
+                >
+                  {loading ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  ) : (
+                    <span>Submit Reset</span>
                   )}
                 </button>
               </div>
@@ -1062,18 +1093,32 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                 </div>
               </div>
 
-              {/* Remember checkbox */}
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id="remember-login"
-                  type="checkbox"
-                  checked={rememberDevice}
-                  onChange={(e) => setRememberDevice(e.target.checked)}
-                  className="w-4 h-4 rounded border-[#D1CEC7] text-[#1A365D] focus:ring-[#1A365D] accent-[#1A365D] cursor-pointer"
-                />
-                <label htmlFor="remember-login" className="text-[11px] font-medium text-[#6B665E] select-none cursor-pointer">
-                  Remember this device (keeps session keys cached)
-                </label>
+              {/* Remember checkbox & Forgot Password link */}
+              <div className="flex justify-between items-center pt-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="remember-login"
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="w-4 h-4 rounded border-[#D1CEC7] text-[#1A365D] focus:ring-[#1A365D] accent-[#1A365D] cursor-pointer"
+                  />
+                  <label htmlFor="remember-login" className="text-[11px] font-medium text-[#6B665E] select-none cursor-pointer">
+                    Remember device
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsForgotPasswordMode(true);
+                    setError(null);
+                    setResetSuccessMessage(null);
+                    setDebugCodeMsg(null);
+                  }}
+                  className="text-[11px] font-mono text-[#C08A3E] hover:underline cursor-pointer font-bold"
+                >
+                  Forgot Password?
+                </button>
               </div>
 
               {/* Action */}
@@ -1103,11 +1148,11 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               </div>
 
               {/* Social Login Buttons */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="flex justify-center">
                 <button
                   type="button"
                   onClick={triggerGoogleSignIn}
-                  className="flex items-center justify-center gap-1.5 py-3 px-3 bg-white border border-[#E2E8F0] hover:bg-[#FAF8F5] hover:border-[#D1CEC7] text-[11px] font-bold font-sans text-gray-700 rounded-xl hover-lift cursor-pointer transition-all shadow-sm"
+                  className="flex items-center justify-center gap-1.5 py-3 px-6 bg-white border border-[#E2E8F0] hover:bg-[#FAF8F5] hover:border-[#D1CEC7] text-[11px] font-bold font-sans text-gray-700 rounded-xl hover-lift cursor-pointer transition-all shadow-sm w-full"
                   title="Sign in with Google"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
@@ -1116,22 +1161,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                   </svg>
-                  <span>Google</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWhatsappModalOpen(true);
-                    setWhatsappPhone("");
-                    setWhatsappOtpSent(false);
-                    setWhatsappError(null);
-                    setOtpBypassNotice(null);
-                  }}
-                  className="flex items-center justify-center gap-1.5 py-3 px-3 bg-[#25D366] hover:bg-[#20BA5A] text-white text-[11px] font-bold font-sans rounded-xl hover-lift cursor-pointer transition-all shadow-sm"
-                  title="Sign in with WhatsApp OTP"
-                >
-                  <Phone className="w-3.5 h-3.5 shrink-0" />
-                  <span>WhatsApp OTP</span>
+                  <span>Google SSO Portal</span>
                 </button>
               </div>
             </form>
@@ -1335,7 +1365,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                         type="text"
                         required
                         className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-8 pr-3 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D]"
-                        placeholder="Tribhuvan University"
+                        placeholder="e.g. Oxford University"
                         value={affiliation}
                         onChange={(e) => setAffiliation(e.target.value)}
                       />
@@ -1346,13 +1376,12 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                 {/* Authentic ID input */}
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-bold font-mono text-[#6B665E] uppercase tracking-wider">
-                    Authentic Identification (Passport / Student ID / citizenship) *
+                    Authentic Identification (Optional - Passport / Student ID / citizenship)
                   </label>
                   <div className="relative">
                     <Landmark className="w-4 h-4 text-[#8C887F] absolute left-3.5 top-3.5" />
                     <input
                       type="text"
-                      required
                       className="w-full bg-[#FAF9F6] border border-[#D1CEC7] rounded-xl pl-10 pr-4 py-3 text-xs text-[#1A365D] focus:outline-none focus:ring-2 focus:ring-[#1A365D]/20 focus:border-[#1A365D]"
                       placeholder="e.g., Passport No: 2819-2018 or Student ID: 22-IR-401..."
                       value={authenticId}
@@ -1389,11 +1418,11 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
               </div>
 
               {/* Social Signup Buttons */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="flex justify-center">
                 <button
                   type="button"
                   onClick={triggerGoogleSignIn}
-                  className="flex items-center justify-center gap-1.5 py-3 px-3 bg-white border border-[#E2E8F0] hover:bg-[#FAF8F5] hover:border-[#D1CEC7] text-[11px] font-bold font-sans text-gray-700 rounded-xl hover-lift cursor-pointer transition-all shadow-sm"
+                  className="flex items-center justify-center gap-1.5 py-3 px-6 bg-white border border-[#E2E8F0] hover:bg-[#FAF8F5] hover:border-[#D1CEC7] text-[11px] font-bold font-sans text-gray-700 rounded-xl hover-lift cursor-pointer transition-all shadow-sm w-full"
                   title="Sign up with Google"
                 >
                   <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" width="18" height="18">
@@ -1402,22 +1431,7 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                   </svg>
-                  <span>Google</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWhatsappModalOpen(true);
-                    setWhatsappPhone("");
-                    setWhatsappOtpSent(false);
-                    setWhatsappError(null);
-                    setOtpBypassNotice(null);
-                  }}
-                  className="flex items-center justify-center gap-1.5 py-3 px-3 bg-[#25D366] hover:bg-[#20BA5A] text-white text-[11px] font-bold font-sans rounded-xl hover-lift cursor-pointer transition-all shadow-sm"
-                  title="Sign up with WhatsApp OTP"
-                >
-                  <Phone className="w-3.5 h-3.5 shrink-0" />
-                  <span>WhatsApp OTP</span>
+                  <span>Google SSO Portal</span>
                 </button>
               </div>
             </form>
@@ -1699,122 +1713,45 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
                 
                 const gId = tempGoogleId.trim();
                 const fbId = tempFbId.trim();
-                const twSid = tempTwilioSid.trim();
-                const twTok = tempTwilioToken.trim();
-                const twFrom = tempTwilioFrom.trim();
-
-                if (gId && !gId.endsWith(".apps.googleusercontent.com")) {
-                  setModalError("Invalid Google Client ID. It must end with '.apps.googleusercontent.com'");
-                  return;
-                }
-
-                if (fbId && !/^\d+$/.test(fbId)) {
-                  setModalError("Invalid Facebook App ID. It must consist only of numbers.");
-                  return;
-                }
-
-                if (twSid && !twSid.startsWith("AC")) {
-                  setModalError("Twilio Account SID typically starts with 'AC'.");
-                  return;
-                }
-
-                // Save to localStorage
-                if (gId) localStorage.setItem("phd_google_client_id", gId);
-                else localStorage.removeItem("phd_google_client_id");
-
-                if (fbId) localStorage.setItem("phd_facebook_app_id", fbId);
-                else localStorage.removeItem("phd_facebook_app_id");
-
-                if (twSid) localStorage.setItem("phd_twilio_sid", twSid);
-                else localStorage.removeItem("phd_twilio_sid");
-
-                if (twTok) localStorage.setItem("phd_twilio_token", twTok);
-                else localStorage.removeItem("phd_twilio_token");
-
-                if (twFrom) localStorage.setItem("phd_twilio_from", twFrom);
-                else localStorage.removeItem("phd_twilio_from");
-
-                setShowSettingsModal(false);
-                setError("Credentials updated successfully.");
-              }}
-              className="space-y-4 overflow-y-auto pr-1"
-            >
-              {/* Google Client ID */}
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                  Google Client ID (OAuth)
-                </label>
-                <input
-                  type="text"
-                  placeholder="xxxxxxx.apps.googleusercontent.com"
-                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                  value={tempGoogleId}
-                  onChange={(e) => setTempGoogleId(e.target.value)}
-                />
-              </div>
-
-              {/* Facebook App ID */}
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                  Facebook App ID
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 1592XXXXXXXXXX"
-                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                  value={tempFbId}
-                  onChange={(e) => setTempFbId(e.target.value)}
-                />
-              </div>
-
-              {/* Twilio Section Title */}
-              <div className="pt-2 border-t border-gray-100">
-                <span className="text-[10px] font-mono uppercase font-bold text-[#C08A3E] tracking-wider block">
-                  Twilio Gateway (WhatsApp OTP)
-                </span>
-              </div>
-
-              {/* Twilio Account SID */}
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                  Twilio Account SID
-                </label>
-                <input
-                  type="text"
-                  placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                  value={tempTwilioSid}
-                  onChange={(e) => setTempTwilioSid(e.target.value)}
-                />
-              </div>
-
-              {/* Twilio Auth Token */}
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                  Twilio Auth Token
-                </label>
-                <input
-                  type="password"
-                  placeholder="Enter Twilio Auth Token"
-                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                  value={tempTwilioToken}
-                  onChange={(e) => setTempTwilioToken(e.target.value)}
-                />
-              </div>
-
-              {/* Twilio From Number */}
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                  Twilio WhatsApp Sender Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="whatsapp:+14155238886"
-                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                  value={tempTwilioFrom}
-                  onChange={(e) => setTempTwilioFrom(e.target.value)}
-                />
-              </div>
+                 // Save to localStorage
+                 if (gId) localStorage.setItem("phd_google_client_id", gId);
+                 else localStorage.removeItem("phd_google_client_id");
+ 
+                 if (fbId) localStorage.setItem("phd_facebook_app_id", fbId);
+                 else localStorage.removeItem("phd_facebook_app_id");
+ 
+                 setShowSettingsModal(false);
+                 setError("Credentials updated successfully.");
+               }}
+               className="space-y-4 overflow-y-auto pr-1"
+             >
+               {/* Google Client ID */}
+               <div className="space-y-1">
+                 <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                   Google Client ID (OAuth)
+                 </label>
+                 <input
+                   type="text"
+                   placeholder="xxxxxxx.apps.googleusercontent.com"
+                   className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                   value={tempGoogleId}
+                   onChange={(e) => setTempGoogleId(e.target.value)}
+                 />
+               </div>
+ 
+               {/* Facebook App ID */}
+               <div className="space-y-1">
+                 <label className="block text-[10px] font-bold font-mono uppercase tracking-wider text-gray-500">
+                   Facebook App ID
+                 </label>
+                 <input
+                   type="text"
+                   placeholder="e.g. 1592XXXXXXXXXX"
+                   className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
+                   value={tempFbId}
+                   onChange={(e) => setTempFbId(e.target.value)}
+                 />
+               </div>
 
               {/* Buttons */}
               <div className="flex gap-2 pt-2 border-t border-gray-100">
@@ -1840,112 +1777,6 @@ export default function UserProfileGate({ onProfileActive }: UserProfileGateProp
         </div>
       )}
 
-      {/* WhatsApp OTP Verification Modal */}
-      {whatsappModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 backdrop-blur-sm p-4 font-sans animate-fade-in">
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-gray-200 overflow-hidden flex flex-col p-6 space-y-4">
-            <div className="flex items-center gap-2 text-[#25D366]">
-              <Phone className="w-5 h-5" />
-              <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-[#1A365D]">
-                WhatsApp OTP Sign-In
-              </h3>
-            </div>
-
-            {whatsappError && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-red-800 text-xs leading-normal">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{whatsappError}</span>
-              </div>
-            )}
-
-            {otpBypassNotice && (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-950 text-xs leading-normal font-mono select-all">
-                {otpBypassNotice}
-              </div>
-            )}
-
-            {!whatsappOtpSent ? (
-              <form onSubmit={sendWhatsappOtp} className="space-y-4">
-                <p className="text-xs text-gray-500 leading-normal">
-                  Enter your registered phone number (with country code, e.g. <code>9779801831411</code> or <code>14155238886</code>). We will verify it against approved scholar profiles.
-                </p>
-
-                <div className="space-y-1">
-                  <label className="block text-[9px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                    WhatsApp Phone Number
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. 97798XXXXXXXX"
-                    className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono"
-                    value={whatsappPhone}
-                    onChange={(e) => setWhatsappPhone(e.target.value)}
-                  />
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setWhatsappModalOpen(false)}
-                    className="w-1/3 py-2 border border-gray-250 hover:bg-neutral-50 text-xs font-mono text-gray-500 rounded-lg cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={whatsappSending}
-                    className="w-2/3 py-2 bg-[#25D366] hover:bg-[#20BA5A] disabled:bg-gray-300 text-white text-xs font-mono font-bold rounded-lg cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    {whatsappSending ? (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    ) : (
-                      <span>Request Verification OTP</span>
-                    )}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={verifyWhatsappOtp} className="space-y-4">
-                <p className="text-xs text-gray-500 leading-normal">
-                  We have dispatched a verification code to your WhatsApp number. Please enter the 6-digit OTP code below to unlock your workspace.
-                </p>
-
-                <div className="space-y-1">
-                  <label className="block text-[9px] font-bold font-mono uppercase tracking-wider text-gray-500">
-                    6-Digit OTP Code
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    placeholder="e.g. 123456"
-                    className="w-full border border-gray-200 rounded-lg p-2.5 text-xs text-gray-700 focus:outline-none focus:border-[#1A365D] font-mono tracking-[0.4em] text-center text-lg font-bold"
-                    value={enteredOtp}
-                    onChange={(e) => setEnteredOtp(e.target.value)}
-                  />
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setWhatsappOtpSent(false)}
-                    className="w-1/3 py-2 border border-gray-250 hover:bg-neutral-50 text-xs font-mono text-gray-500 rounded-lg cursor-pointer"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    className="w-2/3 py-2 bg-[#1A365D] hover:bg-[#1A365D]/90 text-white text-xs font-mono font-bold rounded-lg cursor-pointer"
-                  >
-                    Verify & Launch Workspace
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
