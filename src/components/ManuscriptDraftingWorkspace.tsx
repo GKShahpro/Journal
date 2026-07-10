@@ -826,7 +826,7 @@ export default function ManuscriptDraftingWorkspace({
                             <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full" title="Drafted" />
                           )}
                           {isLocked && (
-                            <Lock className="w-3 h-3 text-amber-500" title="Locked" />
+                            <Lock className="w-3 h-3 text-amber-500" aria-label="Locked" />
                           )}
                         </div>
                       </button>

@@ -1587,7 +1587,7 @@ function ActiveAgentsPanel({ project }: ActiveAgentsPanelProps) {
         draftInstruction: `Act as the ${selectedAgent}. Role: ${activeAgentInfo.role}. Answer the scholar's query: "${query}" in the context of their research: Title: "${project.title || "Untitled"}", Objectives: "${project.objectives || "Not specified"}". Provide rigorous, publication-grade academic feedback.`,
         projectState: project
       });
-      setResponse(result);
+      setResponse(result.draftText ?? "");
     } catch (err: any) {
       setResponse(`Consultation failed: ${err.message || "Please check your AI Settings and API keys."}`);
     } finally {

@@ -97,6 +97,11 @@ export interface HealthStatus {
   latencyMs?: number;
   lastChecked?: string;
   availableModels?: string[];
+  /**
+   * Some UI uses `models` (older shape) while others use `availableModels`.
+   * Keep both for type compatibility.
+   */
+  models?: string[];
   error?: string;
 }
 

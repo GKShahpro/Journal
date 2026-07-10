@@ -9,6 +9,7 @@ import type { Skill, SkillConfig, SkillContext, SkillResult } from "../../skills
 import type {
   DocumentIntelligenceInput,
   DocumentIntelligencePipelineResult,
+  DocumentIntelligencePipelineFailure,
 } from "../pipeline/types";
 import { DocumentIntelligencePipeline } from "../pipeline/pipeline";
 import type { DocumentIntelligenceStage } from "../pipeline/types";
@@ -39,6 +40,12 @@ function createPipeline(deps: DocumentIntelligenceSkillDeps): DocumentIntelligen
   return new DocumentIntelligencePipeline({ stages: deps.stages });
 }
 
+function isPipelineFailure(
+  result: DocumentIntelligencePipelineResult
+): result is DocumentIntelligencePipelineFailure {
+  return result.ok === false;
+}
+
 export function createDocumentIntelligenceSkill(deps: DocumentIntelligenceSkillDeps): Skill<DocumentIntelligenceSkillInput, DocumentIntelligenceSkillOutput> {
   const pipeline = createPipeline(deps);
 
@@ -62,14 +69,15 @@ export function createDocumentIntelligenceSkill(deps: DocumentIntelligenceSkillD
     async execute(input: DocumentIntelligenceSkillInput, context: SkillContext): Promise<SkillResult<DocumentIntelligenceSkillOutput>> {
       const result = await pipeline.run(input.pipelineInput);
 
-      if (!result.ok) {
+      if (isPipelineFailure(result)) {
+        const err = result.error;
         return {
           ok: false,
           error: {
-            type: result.error.type === "INTERNAL_ERROR" ? "EXECUTION_ERROR" : "EXECUTION_ERROR",
-            message: result.error.message,
-            code: result.error.code,
-            cause: result.error.cause,
+            type: "EXECUTION_ERROR",
+            message: err.message,
+            code: err.code,
+            cause: err.cause,
           },
           diagnostics: { warnings: result.diagnostics?.warnings },
         };
